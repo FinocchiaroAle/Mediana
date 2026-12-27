@@ -12,7 +12,7 @@ Gioco di carte strategico e di scommesse su plancia compatta per **1–4 giocato
 - **Offline PWA:** installabile su Android, iOS e desktop, salvataggio automatico locale, zero server e zero tracciamento.
 
 ## Requisiti e comandi locali
-Requisiti: **Node.js** (consigliato `>= 20`) e **npm**.
+Requisiti: **Node.js** (`>= 22.18`, verificato su `v26.15.0` per eseguire `npm run sim` con type-stripping nativo) e **npm**.
 
 ```bash
 # Installazione dipendenze di sviluppo
