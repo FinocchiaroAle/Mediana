@@ -1,0 +1,34 @@
+# Pre-existing local PDFs (MUST NEVER be tracked or committed)
+*.pdf
+*.PDF
+
+# Dependencies & build outputs
+node_modules/
+dist/
+.vite/
+coverage/
+*.tsbuildinfo
+
+# Test artifacts
+playwright-report/
+test-results/
+blob-report/
+
+# Local environment & logs
+.env
+.env.*
+!.env.example
+*.local
+*.log
+npm-debug.log*
+
+# OS & editor noise
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/*
+!.vscode/extensions.json
+.idea/
+
+# Agent metadata safety guard (never store in workspace)
+.agents/

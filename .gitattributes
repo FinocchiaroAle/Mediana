@@ -1,0 +1,15 @@
+# Normalize line endings across Windows (core.autocrlf=true) and Linux CI
+* text=auto eol=lf
+
+# Keep PDFs and binary media untouched
+*.pdf binary
+*.PDF binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.ico binary
+*.woff2 binary
+
+# Vector icons stay LF text
+*.svg text eol=lf
