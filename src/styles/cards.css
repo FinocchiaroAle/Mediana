@@ -10,6 +10,10 @@
   background: linear-gradient(135deg, #fff1b8, #b8842f, #fff4c9, #9a6a22);
   transform-style: preserve-3d;
   will-change: transform;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
   color: #fff3e6;
   font: inherit;
   cursor: pointer;
@@ -17,6 +21,24 @@
   overflow: visible;
   text-align: left;
   box-shadow: var(--shadow-l1);
+}
+
+/* GPU-composited selection ring (opacity-only transition, zero outline/box-shadow repaint) */
+.m-card::before {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  border-radius: 19px;
+  border: 2px solid #ffd27a;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 150ms cubic-bezier(0.2, 0, 0, 1);
+  will-change: opacity;
+}
+
+.m-card--lane::before {
+  inset: -2px;
+  border-radius: 12px;
 }
 
 .m-card:disabled {
@@ -98,16 +120,18 @@
   pointer-events: none;
 }
 
-/* Visible selection ring & dual-use / dimmed states */
+/* Visible selection ring & dual-use / dimmed states (compositor opacity only) */
 .m-card--selected {
-  outline: 2px solid #ffd27a;
-  outline-offset: 2px;
   z-index: 25;
 }
 
-.m-card--dual-use {
-  outline: 2px solid var(--danger);
-  outline-offset: 2px;
+.m-card--selected::before {
+  opacity: 1;
+}
+
+.m-card--dual-use::before {
+  border-color: var(--danger);
+  opacity: 1;
 }
 
 .m-card--dimmed {
@@ -122,8 +146,18 @@
 }
 
 .hand-fan .m-card--hand {
-  width: 100%;
-  min-width: 0;
+  flex: 0 0 auto;
+  width: 96px;
+  height: auto;
+  aspect-ratio: 5 / 8;
+  scroll-snap-align: center;
+  touch-action: pan-x;
+}
+
+@media (min-height: 760px) {
+  .hand-fan .m-card--hand {
+    width: 104px;
+  }
 }
 
 .m-card--draft {
