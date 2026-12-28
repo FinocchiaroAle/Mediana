@@ -9,16 +9,31 @@ import type {
   DomainEvent,
   GameAction,
   GameConfig,
+  GameMode,
   GameState,
   LaneRevealBreakdown,
   RelicId,
 } from '../engine/types.ts';
+import { registerServiceWorker } from '../pwa/registerSw.ts';
+import {
+  clearActiveMatch,
+  loadSavedMatch,
+  loadSettings,
+  loadSolitaireUnlocks,
+  loadStats,
+  recordMatchResult,
+  resetStats,
+  saveActiveMatch,
+  saveSettings,
+  unlockNextSolitaireReward,
+} from '../storage/store.ts';
 import { renderBoardView } from './boardView.ts';
 import { createBottomSheet } from './bottomSheet.ts';
 import { createCardElement } from './cardView.ts';
 import {
   EVENT_INFO,
   LAW_INFO,
+  MODE_LABELS,
   RELIC_INFO,
   RULES_SECTIONS,
   THEME_LABELS,
@@ -26,6 +41,7 @@ import {
 } from './i18n.ts';
 import { RevealSequencer, type RevealStage } from './revealSequencer.ts';
 import { renderSetupScreen, type SetupConfigSelection } from './setupScreen.ts';
+import { renderTutorialOverlay } from './tutorial.ts';
 
 interface ControllerState {
   screen: 'setup' | 'game';
@@ -43,7 +59,9 @@ interface ControllerState {
   revealSequencer: RevealSequencer | null;
   aiTimerId: number | null;
   matchEpoch: number;
-  activeOverlay: 'none' | 'rules' | 'settings';
+  activeOverlay: 'none' | 'rules' | 'settings' | 'tutorial';
+  recordedMatchEnd: boolean;
+  pendingUpdateApply: (() => void) | null;
   draftSelectedCardId: string | null;
   bmSelectedCardId: string | null;
   relicSelectedId: RelicId | null;
@@ -73,14 +91,17 @@ export class MeridianaApp {
 
   constructor(root: HTMLElement) {
     this.root = root;
+    const savedSettings = loadSettings();
+    const savedMatch = loadSavedMatch();
+
     this.state = {
-      screen: 'setup',
-      gameState: null,
-      theme: 'pastello-alba',
-      soundEnabled: true,
-      hapticsEnabled: true,
-      reducedMotion: false,
-      lastSetup: {
+      screen: savedMatch !== null ? 'game' : 'setup',
+      gameState: savedMatch !== null ? savedMatch.gameState : null,
+      theme: savedSettings.theme,
+      soundEnabled: savedSettings.soundEnabled,
+      hapticsEnabled: savedSettings.hapticsEnabled,
+      reducedMotion: savedSettings.reducedMotion,
+      lastSetup: savedMatch?.lastSetup ?? {
         mode: '2p',
         duration: 'short',
         seats: [
@@ -88,7 +109,7 @@ export class MeridianaApp {
           { name: 'IA 1', seatType: 'ai', aiTier: 'novizio' },
         ],
       },
-      lastRevealedHumanId: null,
+      lastRevealedHumanId: savedMatch?.lastRevealedHumanId ?? null,
       isRevealing: false,
       revealBreakdowns: [],
       revealStepIndex: 0,
@@ -97,6 +118,8 @@ export class MeridianaApp {
       aiTimerId: null,
       matchEpoch: 0,
       activeOverlay: 'none',
+      recordedMatchEnd: false,
+      pendingUpdateApply: null,
       draftSelectedCardId: null,
       bmSelectedCardId: null,
       relicSelectedId: null,
@@ -120,8 +143,14 @@ export class MeridianaApp {
       contestDualUseOpen: false,
     };
 
-    this.applyTheme('pastello-alba');
+    this.applyTheme(this.state.theme);
+    this.applyAudioAndMotionSettings();
+    registerServiceWorker((applyUpdate) => {
+      this.state.pendingUpdateApply = applyUpdate;
+      this.render();
+    });
     this.render();
+    this.scheduleAiIfNeeded();
   }
 
   private applyTheme(theme: ThemeId): void {
@@ -184,16 +213,71 @@ export class MeridianaApp {
     this.state.contestDualUseOpen = false;
   }
 
+  private persistSettings(): void {
+    saveSettings({
+      theme: this.state.theme,
+      soundEnabled: this.state.soundEnabled,
+      hapticsEnabled: this.state.hapticsEnabled,
+      reducedMotion: this.state.reducedMotion,
+    });
+  }
+
+  private persistMatch(): void {
+    const gs = this.state.gameState;
+    if (gs === null || gs.phase === 'game_over') {
+      clearActiveMatch();
+      return;
+    }
+    saveActiveMatch({
+      version: 1,
+      gameState: gs,
+      lastRevealedHumanId: this.state.lastRevealedHumanId,
+      lastSetup: this.state.lastSetup,
+    });
+  }
+
+  private handleGameOverPersistence(gs: GameState): void {
+    if (this.state.recordedMatchEnd || gs.phase !== 'game_over') {
+      return;
+    }
+    this.state.recordedMatchEnd = true;
+    clearActiveMatch();
+
+    const p0 = gs.players.find((p) => p.id === 0) ?? gs.players[0];
+    if (p0 === undefined) {
+      return;
+    }
+    const outcome: 'won' | 'lost' | 'drawn' = gs.isDraw
+      ? 'drawn'
+      : (gs.winnerIds ?? []).includes(p0.id)
+        ? 'won'
+        : 'lost';
+    recordMatchResult(gs.mode, outcome, p0.sigilli);
+    if (gs.mode === 'solitaire' && outcome === 'won') {
+      unlockNextSolitaireReward();
+    }
+  }
+
   private startMatch(selection: SetupConfigSelection): void {
     this.clearTimers();
     this.resetTransientSelections();
     this.state.lastSetup = selection;
+    this.state.recordedMatchEnd = false;
+
+    const unlocks =
+      selection.mode === 'solitaire' ? loadSolitaireUnlocks() : null;
 
     const config: GameConfig = {
       mode: selection.mode,
       duration: selection.duration,
       seed: (Date.now() ^ 0x5f3759df) >>> 0,
       players: selection.seats,
+      ...(unlocks !== null
+        ? {
+            unlockedRelics: unlocks.unlockedRelics,
+            unlockedJokers: unlocks.unlockedJokers,
+          }
+        : {}),
     };
 
     this.state.gameState = createInitialGame(config);
@@ -204,6 +288,7 @@ export class MeridianaApp {
     this.state.revealBreakdowns = [];
     this.state.revealStepIndex = 0;
     this.state.activeOverlay = 'none';
+    this.persistMatch();
     this.render();
     this.scheduleAiIfNeeded();
   }
@@ -238,6 +323,11 @@ export class MeridianaApp {
 
     this.state.gameState = res.state;
     this.resetTransientSelections();
+    if (res.state.phase === 'game_over') {
+      this.handleGameOverPersistence(res.state);
+    } else {
+      this.persistMatch();
+    }
 
     if (action.type === 'DEPLOY_CARD' || action.type === 'DRAFT_PICK') {
       soundSynth.playDeploy();
@@ -375,6 +465,13 @@ export class MeridianaApp {
   }
 
   private renderOverlaySheet(): HTMLElement | null {
+    if (this.state.activeOverlay === 'tutorial') {
+      return renderTutorialOverlay(() => {
+        this.state.activeOverlay = 'none';
+        this.render();
+      });
+    }
+
     if (this.state.activeOverlay === 'rules') {
       const container = document.createElement('div');
       container.className = 'rules-almanac';
@@ -449,6 +546,7 @@ export class MeridianaApp {
         btn.textContent = THEME_LABELS[t].name;
         btn.addEventListener('click', () => {
           this.applyTheme(t);
+          this.persistSettings();
           this.render();
         });
         themeGrid.append(btn);
@@ -470,6 +568,7 @@ export class MeridianaApp {
       soundToggle.addEventListener('click', () => {
         this.state.soundEnabled = !this.state.soundEnabled;
         this.applyAudioAndMotionSettings();
+        this.persistSettings();
         if (this.state.soundEnabled) {
           soundSynth.playSelect();
         }
@@ -485,6 +584,7 @@ export class MeridianaApp {
       hapticsToggle.addEventListener('click', () => {
         this.state.hapticsEnabled = !this.state.hapticsEnabled;
         this.applyAudioAndMotionSettings();
+        this.persistSettings();
         haptics.tap();
         this.render();
       });
@@ -498,11 +598,65 @@ export class MeridianaApp {
       motionToggle.addEventListener('click', () => {
         this.state.reducedMotion = !this.state.reducedMotion;
         this.applyAudioAndMotionSettings();
+        this.persistSettings();
         this.render();
       });
 
       prefsRow.append(soundToggle, hapticsToggle, motionToggle);
       container.append(prefsTitle, prefsRow);
+
+      // Tutorial launcher inside Settings
+      const tutBtn = document.createElement('button');
+      tutBtn.type = 'button';
+      tutBtn.className = 'btn btn--ghost';
+      tutBtn.textContent = 'Apri Tutorial (2 min)';
+      tutBtn.addEventListener('click', () => {
+        this.state.activeOverlay = 'tutorial';
+        this.render();
+      });
+      container.append(tutBtn);
+
+      // Mode statistics (1p, 2p, 3p, 4p)
+      const statsTitle = document.createElement('h3');
+      statsTitle.textContent = 'Statistiche per modalità';
+      const statsGrid = document.createElement('div');
+      statsGrid.className = 'stats-grid';
+      const allStats = loadStats();
+      const modes: readonly GameMode[] = ['solitaire', '2p', '3p', '4p'];
+      for (const m of modes) {
+        const st = allStats[m];
+        const card = document.createElement('div');
+        card.className = 'stat-card';
+        const label = document.createElement('strong');
+        label.textContent = MODE_LABELS[m];
+        const line = document.createElement('span');
+        line.textContent = `Partite: ${st.played} · Vinte: ${st.won} · Record: ${st.bestSigilli}S`;
+        card.append(label, line);
+        statsGrid.append(card);
+      }
+
+      const resetBtn = document.createElement('button');
+      resetBtn.type = 'button';
+      resetBtn.className = 'pill-btn pill-btn--sm';
+      resetBtn.textContent = 'Azzera statistiche';
+      resetBtn.addEventListener('click', () => {
+        resetStats();
+        this.render();
+      });
+
+      // Solitaire unlocks
+      const unlocks = loadSolitaireUnlocks();
+      const unlockTitle = document.createElement('h3');
+      unlockTitle.textContent = 'Sblocchi Solitario';
+      const unlockText = document.createElement('p');
+      unlockText.className = 'sheet-copy';
+      const relicNames = unlocks.unlockedRelics.map((r) => RELIC_INFO[r].name).join(', ');
+      const jokerNames = unlocks.unlockedJokers
+        .map((j) => (j === 'jolly_eco' ? 'Jolly Eco' : 'Jolly Ladro'))
+        .join(', ');
+      unlockText.textContent = `Reliquie: ${relicNames} · Jolly: ${jokerNames}`;
+
+      container.append(statsTitle, statsGrid, resetBtn, unlockTitle, unlockText);
 
       if (this.state.screen === 'game') {
         const exitBtn = document.createElement('button');
@@ -511,8 +665,10 @@ export class MeridianaApp {
         exitBtn.textContent = 'Torna al menu principale';
         exitBtn.addEventListener('click', () => {
           this.clearTimers();
+          clearActiveMatch();
           this.state.activeOverlay = 'none';
           this.state.screen = 'setup';
+          this.state.gameState = null;
           this.render();
         });
         container.append(exitBtn);
@@ -982,8 +1138,37 @@ export class MeridianaApp {
     }
   }
 
+  private renderUpdateBanner(): HTMLElement | null {
+    const apply = this.state.pendingUpdateApply;
+    if (apply === null) {
+      return null;
+    }
+    const banner = document.createElement('div');
+    banner.className = 'update-banner';
+    banner.setAttribute('data-testid', 'update-banner');
+    banner.setAttribute('role', 'status');
+
+    const text = document.createElement('span');
+    text.className = 'update-banner__text';
+    text.textContent = 'Nuova versione disponibile';
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'btn btn--primary btn--compact';
+    btn.textContent = 'Aggiorna ora';
+    btn.addEventListener('click', () => apply());
+
+    banner.append(text, btn);
+    return banner;
+  }
+
   public render(): void {
     this.root.replaceChildren();
+
+    const updateBanner = this.renderUpdateBanner();
+    if (updateBanner !== null) {
+      this.root.append(updateBanner);
+    }
 
     if (this.state.screen === 'setup' || this.state.gameState === null) {
       const setup = renderSetupScreen({
@@ -992,7 +1177,7 @@ export class MeridianaApp {
         onResumeSaved: () => {},
         onStart: (sel) => this.startMatch(sel),
         onOpenTutorial: () => {
-          this.state.activeOverlay = 'rules';
+          this.state.activeOverlay = 'tutorial';
           this.render();
         },
         onOpenRules: () => {
@@ -1055,6 +1240,7 @@ export class MeridianaApp {
         onRevealPrivacy: () => {
           if (nextHuman !== undefined) {
             this.state.lastRevealedHumanId = nextHuman.id;
+            this.persistMatch();
           }
           this.render();
         },
@@ -1220,6 +1406,7 @@ export class MeridianaApp {
         onSkipReveal: () => this.finishRevealSequence(),
         onNewGame: () => {
           this.clearTimers();
+          clearActiveMatch();
           this.state.screen = 'setup';
           this.state.gameState = null;
           this.render();
