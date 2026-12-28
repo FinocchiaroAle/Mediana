@@ -11,10 +11,43 @@ const CORE_ASSETS = [
   './icons/apple-touch-icon.png',
 ];
 
+async function precacheShell() {
+  const cache = await caches.open(CACHE_NAME);
+  await cache.addAll(CORE_ASSETS);
+  const htmlRes = await cache.match('./index.html');
+  if (!htmlRes) {
+    return;
+  }
+  const html = await htmlRes.text();
+  const discovered = new Set();
+  const htmlRe = /(?:href|src)="(\.?\/?assets\/[^"]+)"/g;
+  let match;
+  while ((match = htmlRe.exec(html)) !== null) {
+    const raw = match[1];
+    discovered.add(raw.startsWith('./') ? raw : `./${raw.replace(/^\//, '')}`);
+  }
+  for (const path of discovered) {
+    try {
+      await cache.add(path);
+      if (path.endsWith('.js')) {
+        const jsRes = await cache.match(path);
+        if (jsRes) {
+          const jsText = await jsRes.text();
+          const workerRe = /([A-Za-z0-9_.-]*worker[A-Za-z0-9_.-]*\.js)/g;
+          let wm;
+          while ((wm = workerRe.exec(jsText)) !== null) {
+            await cache.add(`./assets/${wm[1]}`);
+          }
+        }
+      }
+    } catch {
+      // Best-effort precache for dynamic assets
+    }
+  }
+}
+
 self.addEventListener('install', (event) => {
-  event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(CORE_ASSETS)),
-  );
+  event.waitUntil(precacheShell());
 });
 
 self.addEventListener('activate', (event) => {
@@ -49,24 +82,27 @@ self.addEventListener('fetch', (event) => {
   }
 
   event.respondWith(
-    caches.match(req).then((cached) => {
-      if (cached) {
-        return cached;
-      }
-      return fetch(req)
-        .then((res) => {
-          if (res && res.ok && res.type === 'basic') {
-            const copy = res.clone();
-            void caches.open(CACHE_NAME).then((cache) => cache.put(req, copy));
-          }
-          return res;
-        })
-        .catch(() => {
-          if (req.mode === 'navigate') {
-            return caches.match('./index.html');
-          }
-          return new Response('', { status: 504, statusText: 'Offline' });
-        });
-    }),
+    caches
+      .match(req, { ignoreVary: true })
+      .then((cached) => cached || caches.match(req.url, { ignoreVary: true }))
+      .then((cached) => {
+        if (cached) {
+          return cached;
+        }
+        return fetch(req)
+          .then((res) => {
+            if (res && res.ok && res.type === 'basic') {
+              const copy = res.clone();
+              void caches.open(CACHE_NAME).then((cache) => cache.put(req, copy));
+            }
+            return res;
+          })
+          .catch(() => {
+            if (req.mode === 'navigate') {
+              return caches.match('./index.html', { ignoreVary: true });
+            }
+            return new Response('', { status: 504, statusText: 'Offline' });
+          });
+      }),
   );
 });

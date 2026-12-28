@@ -1,3 +1,5 @@
+import { readFileSync, writeFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { expect, type ConsoleMessage, type Locator, type Page, type Response } from '@playwright/test';
 
 export type MatchMode = '1p' | '2p' | '3p' | '4p';
@@ -522,7 +524,10 @@ async function clickFirstOwnInteractiveOpenSlot(page: Page): Promise<boolean> {
   return false;
 }
 
-export async function playTurnStep(page: Page): Promise<'gameover' | 'stepped' | 'waiting'> {
+export async function playTurnStep(
+  page: Page,
+  stopPhasePattern?: RegExp,
+): Promise<'gameover' | 'stepped' | 'waiting'> {
   if (await page.locator('[data-testid="gameover-sheet"]').isVisible().catch(() => false)) {
     return 'gameover';
   }
@@ -531,6 +536,31 @@ export async function playTurnStep(page: Page): Promise<'gameover' | 'stepped' |
     await page.locator('[data-testid="privacy-reveal-btn"]').click();
     await page.locator('[data-testid="privacy-curtain"]').waitFor({ state: 'hidden', timeout: 5_000 }).catch(() => undefined);
     return 'stepped';
+  }
+
+  if (await page.locator('[data-testid="top-bar"][data-active-seat="ai"]').isVisible().catch(() => false)) {
+    await page
+      .locator(
+        '[data-testid="top-bar"]:not([data-active-seat="ai"]), [data-testid="gameover-sheet"], [data-testid="privacy-curtain"]',
+      )
+      .first()
+      .waitFor({ state: 'visible', timeout: 300 })
+      .catch(() => undefined);
+    return 'waiting';
+  }
+
+  if (stopPhasePattern !== undefined) {
+    const freshPhase = ((await page.locator('[data-testid="phase-indicator"]').textContent().catch(() => '')) ?? '').trim();
+    if (stopPhasePattern.test(freshPhase)) {
+      return 'waiting';
+    }
+    const freshSheet = page.locator('[data-testid="bottom-sheet"]');
+    if (await freshSheet.isVisible().catch(() => false)) {
+      const freshSheetText = ((await freshSheet.textContent().catch(() => '')) ?? '').trim();
+      if (stopPhasePattern.test(freshSheetText)) {
+        return 'waiting';
+      }
+    }
   }
 
   const sheet = page.locator('[data-testid="bottom-sheet"]');
@@ -602,8 +632,8 @@ export async function playTurnStep(page: Page): Promise<'gameover' | 'stepped' |
       if (await clickFirstOwnInteractiveOpenSlot(page)) {
         if (await isVisibleAndEnabled(primaryBtn)) {
           await primaryBtn.click();
+          return 'stepped';
         }
-        return 'stepped';
       }
     }
     if (await isVisibleAndEnabled(secondaryBtn)) {
@@ -918,26 +948,40 @@ export async function advanceToPhase(
   phasePattern: RegExp,
   maxSteps = 120,
 ): Promise<boolean> {
-  return playUntilCondition(
-    page,
-    async () => {
-      const phaseText = (
-        (await page.locator('[data-testid="phase-indicator"]').textContent().catch(() => '')) ?? ''
-      ).trim();
-      if (phasePattern.test(phaseText)) {
+  const isTargetReady = async (): Promise<boolean> => {
+    const aiActive = await page
+      .locator('[data-testid="top-bar"][data-active-seat="ai"]')
+      .isVisible()
+      .catch(() => false);
+    if (aiActive) {
+      return false;
+    }
+    const phaseText = (
+      (await page.locator('[data-testid="phase-indicator"]').textContent().catch(() => '')) ?? ''
+    ).trim();
+    if (phasePattern.test(phaseText)) {
+      return true;
+    }
+    const sheet = page.locator('[data-testid="bottom-sheet"]');
+    if (await sheet.isVisible().catch(() => false)) {
+      const sheetText = ((await sheet.textContent().catch(() => '')) ?? '').trim();
+      if (phasePattern.test(sheetText)) {
         return true;
       }
-      const sheet = page.locator('[data-testid="bottom-sheet"]');
-      if (await sheet.isVisible().catch(() => false)) {
-        const sheetText = ((await sheet.textContent().catch(() => '')) ?? '').trim();
-        if (phasePattern.test(sheetText)) {
-          return true;
-        }
-      }
-      return false;
-    },
-    maxSteps,
-  );
+    }
+    return false;
+  };
+
+  for (let step = 0; step < maxSteps; step++) {
+    if (await isTargetReady()) {
+      return true;
+    }
+    if (await page.locator('[data-testid="gameover-sheet"]').isVisible().catch(() => false)) {
+      return isTargetReady();
+    }
+    await playTurnStep(page, phasePattern);
+  }
+  return isTargetReady();
 }
 
 export async function openRelicDraft(page: Page, maxSteps = 160): Promise<boolean> {
@@ -962,4 +1006,15 @@ export async function openRelicDraft(page: Page, maxSteps = 160): Promise<boolea
     },
     maxSteps,
   );
+}
+
+export async function withModifiedDistSw<T>(fn: () => Promise<T>): Promise<T> {
+  const swPath = resolve('dist/sw.js');
+  const original = readFileSync(swPath, 'utf8');
+  writeFileSync(swPath, `${original}\n// meridiana-e2e-sw-update-${Date.now()}\n`, 'utf8');
+  try {
+    return await fn();
+  } finally {
+    writeFileSync(swPath, original, 'utf8');
+  }
 }

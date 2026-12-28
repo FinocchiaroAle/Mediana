@@ -414,7 +414,11 @@ select:focus-visible,
   display: flex;
   align-items: flex-end;
   justify-content: center;
-  z-index: 40;
+  z-index: 38;
+}
+
+.sheet-backdrop--overlay {
+  z-index: 50;
 }
 
 .bottom-sheet {

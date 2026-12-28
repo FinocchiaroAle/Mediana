@@ -1,7 +1,7 @@
 # Meridiana — Game Design Document (GDD)
 
-> Documento vivo di design per **Meridiana** (`v1.0.0` — aggiornato al completamento della milestone **M1**).  
-> Le sezioni relative alla scala competitiva IA a 3 livelli (*Novizio*, *Stratega*, *Oracolo*) verranno completate nella milestone **M5**.
+> Documento di design completo per **Meridiana** (`v1.0.0` — completato **M0–M7**).  
+> Tutte le regole, le calibrazioni numeriche delle simulazioni (`M1` e `M5`) e le decisioni autonome implementative sono consolidate nella versione `1.0.0`.
 
 ---
 
@@ -198,3 +198,7 @@ Nella configurazione Baseline la modalità Lunga (`6,20%`) risultava sotto la fa
 | `DEC-M1-25` | M1 | Numero definitivo di corsie a 3 giocatori | Sulla base di 4.000 partite simulate (`2.000` a 3 corsie vs `2.000` a 4 corsie), si bloccano **`3` corsie in 3 giocatori** (`DEFAULT_LANES_BY_MODE['3p'] = 3`): spread tra i posti `1,45 pp`, corsie non contese ridotte dal `28,91%` al `15,53%` e `+47%` di Coppie per partita. |
 | `DEC-M1-26` | M1 | Calibrazione curva Solitario (prima -> dopo) | La formula baseline (`baseTarget=6, oraSlope=2, goal=2×Ore`) portava al `36,73%` complessivo e appena al `6,20%` nella durata Lunga (`8` Ore). La calibrazione (`baseTarget=7, oraSlope=1, goal=2×Ore`) porta tutte le durate nella fascia `25%–75%`: **Breve `72,60%`**, **Media `51,00%`**, **Lunga `29,00%`**, **Complessivo `50,87%`**. |
 | `DEC-M5-01` | M5 | Budget Monte Carlo e prior puntate di Oracolo | `Oracolo` usa un budget temporale rigido di `280 ms` per chiamata su `PublicGameView` (con fallback a `Stratega` e guardia `900 ms` lato Web Worker), ricostruendo il pool di carte non viste e pesando le carte coperte avversarie con la lettura della taglia delle puntate (invertita sotto *Inversione*). |
+| `DEC-M7-01` | M7 | Allineamento Uso Doppio ai test E2E | La verifica E2E dell'*Uso Doppio* (`T1-FA05-04`) applica esattamente la regola `DEC-M1-08` (sconto di `-1 Vex` sul costo di una carta a pagamento o di una puntata reale), selezionando lo sconto in plancia dopo aver scelto carta e bersaglio. |
+| `DEC-M7-02` | M7 | Test reale di aggiornamento Service Worker (`dist/sw.js`) | Poiché `page.route` e `context.route` in Playwright non intercettano i fetch interni del processo browser Chromium durante `reg.update()`, i test di aggiornamento PWA usano il helper `withModifiedDistSw` in `tests/e2e/helpers.ts`, modificando temporaneamente `dist/sw.js` su disco e ripristinandolo in `finally`. |
+| `DEC-M7-03` | M7 | Verifica carte coperte avversarie con primo giocatore casuale | L'asserzione pass-and-play sulle carte coperte avversarie (`T1-FA05-03`) seleziona `[data-owner="opponent"][data-face-down="true"]` invece di un indice giocatore fisso `0`, rispettando l'estrazione casuale del primo giocatore nell'Ora 1 (`GDD.md` §3). |
+| `DEC-M7-04` | M7 | Disambiguazione selettori e sincronizzazione E2E UI (`data-active-seat`) | `top-bar` espone l'attributo `data-active-seat` (`human` \| `ai` \| `reveal`) per evitare race condition tra timer IA (`0 ms`) e driver E2E tra *Scelta Reliquie* e *Draft*; i selettori di *Coperta* escludono esplicitamente le carte *Notte* (la cui descrizione `aria-label` contiene `"coperta"`). |

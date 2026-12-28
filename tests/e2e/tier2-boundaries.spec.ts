@@ -29,6 +29,7 @@ import {
   selectTheme,
   setReducedMotion,
   startMatch,
+  withModifiedDistSw,
   type ErrorTracker,
   type MatchSetupOptions,
   type ThemeId,
@@ -4681,24 +4682,6 @@ test.describe('Tier 2 Boundaries — FA14 3-Tier AI & Offline PWA', () => {
   });
 
   test('T2-FA14-04: dismissing update-banner without reloading allows active match to continue uninterrupted', async ({ page }) => {
-    let swFetchCount = 0;
-    await page.route('**/sw.js*', async (route) => {
-      swFetchCount++;
-      const res = await route.fetch();
-      const body = await res.text();
-      // Append harmless comment on 2nd fetch so browser detects a new SW version
-      const modified = swFetchCount > 1 ? `${body}\n// update-${swFetchCount}-${Date.now()}\n` : body;
-      await route.fulfill({
-        status: res.status(),
-        headers: {
-          ...res.headers(),
-          'content-type': 'application/javascript',
-          'cache-control': 'no-cache',
-        },
-        body: modified,
-      });
-    });
-
     const tracker = await gotoApp(page, { allowMissingFavicon: true });
     await page.evaluate(async () => {
       if ('serviceWorker' in navigator) {
@@ -4709,22 +4692,24 @@ test.describe('Tier 2 Boundaries — FA14 3-Tier AI & Offline PWA', () => {
     await startMatch(page, { mode: '1p', duration: 'short' });
     await playToPhase(page, /schieramento/i, 40);
 
-    // Trigger SW update check on active page
-    await page.evaluate(async () => {
-      const reg = await navigator.serviceWorker?.getRegistration();
-      await reg?.update();
-    });
+    await withModifiedDistSw(async () => {
+      // Trigger SW update check on active page
+      await page.evaluate(async () => {
+        const reg = await navigator.serviceWorker?.getRegistration();
+        await reg?.update();
+      });
 
-    const banner = page.locator('[data-testid="update-banner"]');
-    await expect(banner).toBeVisible({ timeout: 10_000 });
-    const dismissBtn = banner
-      .locator('button[aria-label*="chiudi" i], button[aria-label*="ignora" i], button[aria-label*="dopo" i], button')
-      .filter({ hasText: /chiudi|dopo|ignora|più\s*tardi|x/i })
-      .first();
-    await expect(dismissBtn).toBeVisible();
-    expect(await isEnabledControl(dismissBtn)).toBe(true);
-    await dismissBtn.click();
-    await expect(banner).toBeHidden();
+      const banner = page.locator('[data-testid="update-banner"]');
+      await expect(banner).toBeVisible({ timeout: 10_000 });
+      const dismissBtn = banner
+        .locator('button[aria-label*="chiudi" i], button[aria-label*="ignora" i], button[aria-label*="dopo" i], button')
+        .filter({ hasText: /chiudi|dopo|ignora|più\s*tardi|x/i })
+        .first();
+      await expect(dismissBtn).toBeVisible();
+      expect(await isEnabledControl(dismissBtn)).toBe(true);
+      await dismissBtn.click();
+      await expect(banner).toBeHidden();
+    });
 
     // Active match remains uninterrupted
     await expect(page.locator('[data-testid="board-lanes"]')).toBeVisible();

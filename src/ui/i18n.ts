@@ -41,7 +41,7 @@ export const HOUSE_LABELS: Readonly<Record<House, string>> = {
 
 export const HOUSE_POWERS: Readonly<Record<House, { readonly badge: string; readonly desc: string }>> = {
   alba: { badge: '+1V', desc: 'Alla rivelazione ottieni 1 Vex' },
-  zenit: { badge: '+2↑', desc: '+2 Forza se giocata scoperta' },
+  zenit: { badge: '+2↑', desc: '+2 Forza se giocata a faccia in su' },
   tramonto: { badge: '↩', desc: 'Se perdi la corsia torna in mano' },
   notte: { badge: '+3●', desc: '+3 Forza se giocata coperta' },
 };

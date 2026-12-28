@@ -143,6 +143,8 @@ body {
 }
 
 .top-bar {
+  position: relative;
+  z-index: 42;
   padding: 8px 10px;
   background: var(--md-sys-color-surface-container);
   border-bottom: 1px solid var(--md-sys-color-outline-variant);

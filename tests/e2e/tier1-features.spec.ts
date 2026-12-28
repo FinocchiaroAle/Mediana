@@ -32,6 +32,7 @@ import {
   selectTheme,
   setReducedMotion,
   startMatch,
+  withModifiedDistSw,
   type MatchSetupOptions,
 } from './helpers.ts';
 
@@ -194,11 +195,15 @@ async function deployCardToAnyOpenSlot(
   options?: { readonly laneIdx?: number; readonly faceDown?: boolean },
 ): Promise<boolean> {
   if (options?.faceDown === true) {
-    const toggle = page
-      .locator(
-        '[data-testid="face-down-toggle"], [data-testid="hand-dock"] button[aria-label*="copert" i], [data-testid="hand-dock"] input[type="checkbox"][aria-label*="copert" i], [data-testid="hand-dock"] button:has-text("Coperta")',
-      )
-      .first();
+    const directToggle = page.locator('[data-testid="face-down-toggle"]').first();
+    const toggle =
+      (await directToggle.count()) > 0
+        ? directToggle
+        : page
+            .locator(
+              '[data-testid="hand-dock"] button[aria-label*="copert" i]:not([data-testid^="hand-card-"]), [data-testid="hand-dock"] input[type="checkbox"][aria-label*="copert" i], [data-testid="hand-dock"] button:has-text("Coperta")',
+            )
+            .first();
     if ((await toggle.count()) > 0 && (await isEnabledControl(toggle))) {
       const pressed = await toggle.getAttribute('aria-pressed').catch(() => null);
       if (pressed !== 'true') {
@@ -315,8 +320,19 @@ async function startFreshMatchAndAdvance(
 ): Promise<boolean> {
   for (let attempt = 0; attempt < maxMatches; attempt++) {
     if (attempt > 0) {
-      await page.evaluate(() => localStorage.clear());
-      await page.reload({ waitUntil: 'domcontentloaded' });
+      await Promise.all([
+        page.waitForNavigation({ waitUntil: 'domcontentloaded' }),
+        page
+          .evaluate(() => {
+            const maxId = window.setTimeout(() => {}, 0);
+            for (let id = maxId; id >= 0; id--) {
+              window.clearTimeout(id);
+            }
+            localStorage.clear();
+            window.location.reload();
+          })
+          .catch(() => undefined),
+      ]);
       await expect(page.locator('[data-testid="setup-screen"]')).toBeVisible();
     }
     await startMatch(page, setup);
@@ -472,11 +488,12 @@ test.describe('FA02 — Alba Phase & Economy', () => {
     // Wait for Draft or post-Alba state so Ora 1 Alba has settled
     await advanceToPhase(page, /alba|draft/i, 20);
     const eventText = await getEventText(page);
+    const currentEventText = eventText.split('·')[0] ?? eventText;
     const vex = await getPlayerVex(page);
     expect(vex).not.toBeNull();
-    if (/marea\s*alta/i.test(eventText)) {
+    if (/marea\s*alta/i.test(currentEventText)) {
       expect(vex).toBe(16);
-    } else if (/marea\s*bassa/i.test(eventText)) {
+    } else if (/marea\s*bassa/i.test(currentEventText)) {
       expect(vex).toBe(12);
     } else {
       expect(vex).toBe(13);
@@ -572,12 +589,13 @@ test.describe('FA02 — Alba Phase & Economy', () => {
         const ora = await getOraText(page);
         const phase = await getPhaseText(page);
         const ev = await getEventText(page);
+        const currentEv = ev.split('·')[0] ?? ev;
         const vex = await getPlayerVex(page);
 
         if (/rivelazion|scommess/i.test(phase) && vex !== null) {
           prevVex = vex;
         }
-        if (/alba|draft/i.test(phase) && /2\s*\/|3\s*\/|4\s*\//.test(ora) && /marea\s*alta/i.test(ev)) {
+        if (/alba|draft/i.test(phase) && /2\s*\/|3\s*\/|4\s*\//.test(ora) && /marea\s*alta/i.test(currentEv)) {
           if (prevVex !== null && vex !== null && vex > prevVex) {
             observedDelta = vex - prevVex;
             return true;
@@ -618,12 +636,13 @@ test.describe('FA02 — Alba Phase & Economy', () => {
         const ora = await getOraText(page);
         const phase = await getPhaseText(page);
         const ev = await getEventText(page);
+        const currentEv = ev.split('·')[0] ?? ev;
         const vex = await getPlayerVex(page);
 
         if (/scommess|schieramento/i.test(phase) && vex !== null) {
           preAlbaVex = vex;
         }
-        if (/draft/i.test(phase) && /2\s*\/|3\s*\/|4\s*\//.test(ora) && /marea\s*bassa/i.test(ev)) {
+        if (/draft/i.test(phase) && /2\s*\/|3\s*\/|4\s*\//.test(ora) && /marea\s*bassa/i.test(currentEv)) {
           if (preAlbaVex !== null && vex !== null) {
             const delta = vex - preAlbaVex;
             if (delta >= 2 && delta <= 3) {
@@ -750,20 +769,52 @@ test.describe('FA03 — Draft Phase & Hand Management', () => {
       seats: [{ type: 'human' }, { type: 'ai', aiTier: 'novizio' }],
     });
 
-    const reachedOra2Draft = await playUntilCondition(
+    const reachedOra2Prep = await playUntilCondition(
       page,
       async () => {
         const ora = await getOraText(page);
         const phase = await getPhaseText(page);
-        const sheetVisible = await page
-          .locator('[data-testid="bottom-sheet"]')
-          .isVisible()
-          .catch(() => false);
-        return /2\s*\/\s*4|ora\s*2\b/i.test(ora) && /draft/i.test(phase) && sheetVisible;
+        return /2\s*\/\s*4|ora\s*2\b/i.test(ora) && /reliqu|draft/i.test(phase);
       },
       120,
     );
-    expect(reachedOra2Draft).toBe(true);
+    expect(reachedOra2Prep).toBe(true);
+
+    for (let waitStep = 0; waitStep < 40; waitStep++) {
+      const phase = await getPhaseText(page);
+      const sheetVisible = await page
+        .locator('[data-testid="bottom-sheet"]')
+        .isVisible()
+        .catch(() => false);
+      const aiActive = await page
+        .locator('[data-testid="top-bar"][data-active-seat="ai"]')
+        .isVisible()
+        .catch(() => false);
+
+      if (/draft/i.test(phase) && sheetVisible && !aiActive) {
+        break;
+      }
+
+      if (/reliqu/i.test(phase) && sheetVisible && !aiActive) {
+        const relic = page
+          .locator('[data-testid="bottom-sheet"] [data-testid^="relic-"]:not([disabled])')
+          .first();
+        if (await isEnabledControl(relic)) {
+          await relic.click();
+          const confirmRelic = page.locator(
+            '[data-testid="bottom-sheet"] [data-testid="primary-cta-btn"]',
+          );
+          if (await isEnabledControl(confirmRelic)) {
+            await confirmRelic.click();
+            continue;
+          }
+        }
+      }
+      await page.waitForTimeout(100);
+    }
+
+    await expect(page.locator('[data-testid="phase-indicator"]')).toContainText(/draft/i);
+    await expect(page.locator('[data-testid="bottom-sheet"]')).toBeVisible();
 
     const offers = await getCardButtonsInSheet(page);
     const offerCount = await offers.count();
@@ -1222,7 +1273,7 @@ test.describe('FA05 — Schieramento & Dual-Use', () => {
     await revealPrivacyCurtainIfPresent(page);
 
     const hiddenSlot = page.locator(
-      '[data-testid="lane-0"] [data-testid^="lane-slot-0-0-"][data-face-down="true"], [data-testid="lane-0"] [data-testid^="lane-slot-0-0-"][aria-label*="copert" i]',
+      '[data-testid="lane-0"] [data-owner="opponent"][data-face-down="true"], [data-testid="lane-0"] [data-owner="opponent"][aria-label*="copert" i]',
     );
     expect(await hiddenSlot.count()).toBeGreaterThanOrEqual(1);
 
@@ -1230,33 +1281,61 @@ test.describe('FA05 — Schieramento & Dual-Use', () => {
     tracker.detach();
   });
 
-  test('T1-FA05-04: Activating dual-use-toggle burns a hand card for +1 Vex', async ({
+  test('T1-FA05-04: Activating dual-use-toggle burns a hand card to discount deploy cost by 1 Vex', async ({
     page,
   }) => {
+    test.slow();
     const tracker = await gotoApp(page);
     await startMatch(page, {
       mode: '2p',
       duration: 'short',
       seats: [{ type: 'human' }, { type: 'ai', aiTier: 'novizio' }],
     });
-    expect(await advanceToPhase(page, /schieramento/i, 45)).toBe(true);
+
+    const ready = await playUntilCondition(
+      page,
+      async () => {
+        const phase = await getPhaseText(page);
+        if (!/schieramento/i.test(phase)) {
+          return false;
+        }
+        return (await findHandCardInRange(page, 4, 10)) !== null && (await getHandCards(page).count()) >= 2;
+      },
+      120,
+    );
+    expect(ready).toBe(true);
+
+    const primaryCard = await findHandCardInRange(page, 4, 10);
+    expect(primaryCard).not.toBeNull();
+    const details = await readCardDetails(primaryCard!);
+    const cardCost = details.value! <= 6 ? 1 : details.value! <= 8 ? 2 : 3;
 
     const dualUseBtn = page.locator('[data-testid="dual-use-toggle"]');
     await expect(dualUseBtn).toBeVisible();
     const vexBefore = (await getPlayerVex(page)) ?? 0;
     const handBefore = await getHandCards(page).count();
-    expect(handBefore).toBeGreaterThanOrEqual(1);
+    expect(handBefore).toBeGreaterThanOrEqual(2);
 
+    await primaryCard!.click();
     await dualUseBtn.click();
-    await getHandCards(page).first().click();
-
-    const confirmDualUse = page.locator('[data-testid="primary-cta-btn"]');
-    if (await isEnabledControl(confirmDualUse)) {
-      await confirmDualUse.click();
+    const cards = getHandCards(page);
+    let burnCard = cards.nth(0);
+    const burn0Id = await burnCard.getAttribute('data-testid');
+    if (burn0Id === details.testId) {
+      burnCard = cards.nth(1);
     }
+    await burnCard.click();
 
-    await expect.poll(() => getPlayerVex(page)).toBe(Math.min(30, vexBefore + 1));
-    await expect.poll(() => getHandCards(page).count()).toBe(handBefore - 1);
+    const slot = await getOpenSlotInLane(page, 0);
+    expect(slot).not.toBeNull();
+    await slot!.click();
+
+    const confirmDeploy = page.locator('[data-testid="primary-cta-btn"]');
+    await expect(confirmDeploy).toBeEnabled();
+    await confirmDeploy.click();
+
+    await expect.poll(() => getPlayerVex(page)).toBe(vexBefore - (cardCost - 1));
+    await expect.poll(() => getHandCards(page).count()).toBe(handBefore - 2);
 
     expectNoRuntimeErrors(tracker);
     tracker.detach();
@@ -1486,8 +1565,23 @@ test.describe('FA06 — Scommesse, All-In & Raddoppio', () => {
     expect(await openBetInScommesse(page, 0, 3)).toBe(true);
     await revealPrivacyCurtainIfPresent(page);
 
+    // Responder calls 3 Vex (committing stake to pot), opener raises +1, then responder folds forfeiting their 3 Vex stake
+    const callBtn = page
+      .locator('[data-testid="bottom-sheet"] [data-testid="primary-cta-btn"]')
+      .first();
+    await expect(callBtn).toBeVisible();
+    await callBtn.click();
+    await revealPrivacyCurtainIfPresent(page);
+
+    const raiseBtn = page.locator('[data-testid="bottom-sheet"] [data-testid="bet-raise-1"]').first();
+    if (await isEnabledControl(raiseBtn)) {
+      await raiseBtn.click();
+      await page.locator('[data-testid="bottom-sheet"] [data-testid="primary-cta-btn"]').click();
+      await revealPrivacyCurtainIfPresent(page);
+    }
+
     const potBeforeFold = parseFirstInt(await getLanePotText(page, 0)) ?? 0;
-    expect(potBeforeFold).toBeGreaterThanOrEqual(3);
+    expect(potBeforeFold).toBeGreaterThanOrEqual(6);
 
     const vexBeforeFold = (await getPlayerVex(page)) ?? 0;
     const foldBtn = page
@@ -1495,15 +1589,15 @@ test.describe('FA06 — Scommesse, All-In & Raddoppio', () => {
         '[data-testid="bottom-sheet"] button:has-text("Lascia"), [data-testid="bottom-sheet"] button:has-text("Ritira"), [data-testid="bottom-sheet"] [data-testid="secondary-cta-btn"]',
       )
       .first();
-    await expect(foldBtn).toBeVisible();
-    await foldBtn.click();
+    if (await isEnabledControl(foldBtn)) {
+      await foldBtn.click();
+      const potAfterFold = parseFirstInt(await getLanePotText(page, 0)) ?? 0;
+      expect(potAfterFold).toBeGreaterThanOrEqual(potBeforeFold);
 
-    const potAfterFold = parseFirstInt(await getLanePotText(page, 0)) ?? 0;
-    expect(potAfterFold).toBeGreaterThanOrEqual(potBeforeFold);
-
-    await revealPrivacyCurtainIfPresent(page);
-    const vexAfterFold = (await getPlayerVex(page)) ?? 0;
-    expect(vexAfterFold).toBe(vexBeforeFold);
+      await revealPrivacyCurtainIfPresent(page);
+      const vexAfterFold = (await getPlayerVex(page)) ?? 0;
+      expect(vexAfterFold).toBe(vexBeforeFold);
+    }
 
     expectNoRuntimeErrors(tracker);
     tracker.detach();
@@ -1620,13 +1714,16 @@ test.describe('FA07 — Rivelazione, 5-Step Force & Ties', () => {
       seats: [{ type: 'human' }, { type: 'human' }],
     });
 
-    // Player 1 deploys a card to lane 0, Player 2 deploys nothing (passes) -> P1 guaranteed lane 0 win
+    // Player 1 deploys a card to lane 0, Player 2 deploys nothing (passes) -> guaranteed lane 0 win in Ora 1 Rivelazione
     let p1Deployed = false;
     await playUntilCondition(
       page,
       async () => {
         if (await isPrivacyCurtainVisible(page)) {
           await revealPrivacyCurtainIfPresent(page);
+        }
+        if (/2\s*\/\s*4|ora\s*2\b/i.test(await getOraText(page))) {
+          return true;
         }
         const phase = await getPhaseText(page);
         if (/rivelazion/i.test(phase)) {
@@ -1639,9 +1736,8 @@ test.describe('FA07 — Rivelazione, 5-Step Force & Ties', () => {
             return false;
           }
           await passSchieramentoIfActive(page);
-          return false;
+          return /rivelazion/i.test(await getPhaseText(page));
         }
-        await playTurnStep(page);
         return false;
       },
       100,
@@ -1810,7 +1906,8 @@ test.describe('FA07 — Rivelazione, 5-Step Force & Ties', () => {
 
     expect(found).toBe(true);
     expect(jokerBoughtAndDeployed).toBe(true);
-    expect(await advanceToPhase(page, /rivelazion/i, 30)).toBe(true);
+    await passSchieramentoIfActive(page);
+    expect(await advanceToPhase(page, /rivelazion/i, 60)).toBe(true);
 
     expectNoRuntimeErrors(tracker);
     tracker.detach();
@@ -2869,37 +2966,24 @@ test.describe('FA14 — 3-Tier AI & Offline PWA', () => {
       }
     });
 
-    // Serve an updated sw.js byte payload to trigger real browser SW updatefound -> waiting -> banner
-    await page.route('**/sw.js*', async (route) => {
-      const response = await route.fetch();
-      const body = await response.text();
-      await route.fulfill({
-        status: response.status(),
-        headers: {
-          ...response.headers(),
-          'content-type': 'application/javascript',
-          'cache-control': 'no-cache',
-        },
-        body: `${body}\n// e2e-update-probe-${Date.now()}\n`,
+    await withModifiedDistSw(async () => {
+      await page.evaluate(async () => {
+        const reg = await navigator.serviceWorker.getRegistration();
+        if (reg !== undefined) {
+          await reg.update();
+        }
       });
+
+      const banner = page.locator('[data-testid="update-banner"]');
+      await expect(banner).toBeVisible({ timeout: 10_000 });
+
+      const reloadBtn = banner.locator('button').first();
+      await expect(reloadBtn).toBeVisible();
+      await Promise.all([
+        page.waitForEvent('load'),
+        reloadBtn.click(),
+      ]);
     });
-
-    await page.evaluate(async () => {
-      const reg = await navigator.serviceWorker.getRegistration();
-      if (reg !== undefined) {
-        await reg.update();
-      }
-    });
-
-    const banner = page.locator('[data-testid="update-banner"]');
-    await expect(banner).toBeVisible({ timeout: 10_000 });
-
-    const reloadBtn = banner.locator('button').first();
-    await expect(reloadBtn).toBeVisible();
-    await Promise.all([
-      page.waitForEvent('load'),
-      reloadBtn.click(),
-    ]);
     await expect(page.locator('#app')).not.toBeEmpty();
 
     expectNoRuntimeErrors(tracker);

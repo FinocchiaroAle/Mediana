@@ -1,6 +1,6 @@
 # Meridiana — Backlog Post-v1.0
 
-> Idee e sviluppi futuri pianificati **dopo** il rilascio `v1.0.0` (fuori dall'ambito delle milestone M0–M7, che restano al 100% client-side, offline e senza backend).
+> Rilascio **`v1.0.0` completato (M0–M7)**: l'app resta al 100% client-side, offline e senza backend. Le idee seguenti rappresentano possibili evoluzioni future successive alla `v1.0.0`.
 
 ## 1. Multigiocatore online (Priorità alta)
 - Stanze private tramite codice invito e sincronizzazione basata sulle azioni deterministiche del motore `(state, action)`.

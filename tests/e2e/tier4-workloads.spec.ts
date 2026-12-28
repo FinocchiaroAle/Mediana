@@ -28,6 +28,7 @@ import {
   selectTheme,
   setReducedMotion,
   startMatch,
+  withModifiedDistSw,
 } from './helpers.ts';
 
 // ---------------------------------------------------------------------------
@@ -49,7 +50,8 @@ async function isEnabledVisible(locator: Locator): Promise<boolean> {
   }
   const enabled = await locator.isEnabled().catch(() => false);
   const ariaDisabled = await locator.getAttribute('aria-disabled').catch(() => null);
-  return enabled && ariaDisabled !== 'true';
+  const isInert = await locator.evaluate((el) => el.closest('[inert]') !== null).catch(() => true);
+  return enabled && ariaDisabled !== 'true' && !isInert;
 }
 
 async function getOccupiedSlotTestIds(page: Page): Promise<string[]> {
@@ -130,6 +132,9 @@ test.describe('Tier 4: Real-World Application Workloads', () => {
         const phase = (await getPhaseText(page).catch(() => '')).toLowerCase();
         if (phase !== '') {
           phasesSeen.add(phase);
+          if (/reliqu/i.test(phase)) {
+            sawRelicDraft = true;
+          }
         }
 
         const sheet = page.locator('[data-testid="bottom-sheet"]');
@@ -164,6 +169,12 @@ test.describe('Tier 4: Real-World Application Workloads', () => {
 
     expect(finished, '3p Short match must reach gameover-sheet').toBe(true);
     expect(maxOraSeen).toBe(4);
+    if (!sawRelicDraft) {
+      const ownedRelics = await page.locator('[data-testid="hand-dock"] .relic-pill').count();
+      if (ownedRelics > 0) {
+        sawRelicDraft = true;
+      }
+    }
     expect(sawRelicDraft).toBe(true);
     expect(triedFaceDownOrDualUse).toBe(true);
     expect(phasesSeen.size).toBeGreaterThanOrEqual(2);
@@ -292,13 +303,15 @@ test.describe('Tier 4: Real-World Application Workloads', () => {
         }
 
         const phase = await getPhaseText(page).catch(() => '');
-        if (!placedFaceDown && /schieramento/i.test(phase)) {
-          const faceDownBtn = page
-            .locator('[data-testid="face-down-toggle"], [data-testid="hand-dock"] button[aria-label*="copert" i]')
-            .first();
+        if (!placedFaceDown && /schieramento/i.test(phase) && !(await isPrivacyCurtainVisible(page))) {
+          const faceDownBtn = page.locator('[data-testid="face-down-toggle"]').first();
           if (await isEnabledVisible(faceDownBtn)) {
-            await faceDownBtn.click();
-            placedFaceDown = true;
+            try {
+              await faceDownBtn.click({ timeout: 1_500 });
+              placedFaceDown = true;
+            } catch {
+              // AI may have just handed off to the next human and raised privacy-curtain ([inert]).
+            }
           }
         }
 
@@ -559,26 +572,17 @@ test.describe('Tier 4: Real-World Application Workloads', () => {
     const offlineWinner = await playFullMatch(page, 400);
     expect(offlineWinner.length).toBeGreaterThan(0);
 
-    // 7. Reconnect online and verify SW update-banner flow via modified sw.js route.
+    // 7. Reconnect online and verify SW update-banner flow via modified dist/sw.js.
     await context.setOffline(false);
-    await page.route('**/sw.js', async (route) => {
-      const response = await route.fetch();
-      const body = await response.text();
-      await route.fulfill({
-        status: response.status(),
-        headers: response.headers(),
-        body: `${body}\n// meridiana-e2e-sw-update-${Date.now()}\n`,
+    await withModifiedDistSw(async () => {
+      await page.evaluate(async () => {
+        const reg = await navigator.serviceWorker.getRegistration();
+        await reg?.update();
       });
-    });
 
-    await page.evaluate(async () => {
-      const reg = await navigator.serviceWorker.getRegistration();
-      await reg?.update();
+      const updateBanner = page.locator('[data-testid="update-banner"]');
+      await expect(updateBanner).toBeVisible({ timeout: 10_000 });
     });
-
-    const updateBanner = page.locator('[data-testid="update-banner"]');
-    await expect(updateBanner).toBeVisible({ timeout: 10_000 });
-    await page.unroute('**/sw.js');
 
     expectNoRuntimeErrors(tracker);
     tracker.detach();

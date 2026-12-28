@@ -24,11 +24,11 @@
   transform: scale(0.97);
 }
 
-.bottom-sheet {
+.bottom-sheet--entering {
   animation: sheet-enter var(--dur-sheet) var(--ease-emphasized) both;
 }
 
-.sheet-backdrop {
+.sheet-backdrop--entering {
   animation: backdrop-fade var(--dur-sheet) var(--ease-emphasized) both;
 }
 

@@ -60,6 +60,8 @@ interface ControllerState {
   aiTimerId: number | null;
   matchEpoch: number;
   activeOverlay: 'none' | 'rules' | 'settings' | 'tutorial';
+  phaseSheetCollapsed: boolean;
+  wasSheetOpen: boolean;
   recordedMatchEnd: boolean;
   pendingUpdateApply: (() => void) | null;
   draftSelectedCardId: string | null;
@@ -118,6 +120,8 @@ export class MeridianaApp {
       aiTimerId: null,
       matchEpoch: 0,
       activeOverlay: 'none',
+      phaseSheetCollapsed: false,
+      wasSheetOpen: false,
       recordedMatchEnd: false,
       pendingUpdateApply: null,
       draftSelectedCardId: null,
@@ -191,6 +195,7 @@ export class MeridianaApp {
   }
 
   private resetTransientSelections(): void {
+    this.state.phaseSheetCollapsed = false;
     this.state.draftSelectedCardId = null;
     this.state.bmSelectedCardId = null;
     this.state.relicSelectedId = null;
@@ -412,6 +417,7 @@ export class MeridianaApp {
       window.clearTimeout(this.state.aiTimerId);
     }
     const epochAtSchedule = this.state.matchEpoch;
+    const delayMs = active.aiTier === 'oracolo' ? 20 : 0;
     this.state.aiTimerId = window.setTimeout(() => {
       this.state.aiTimerId = null;
       const latest = this.state.gameState;
@@ -452,7 +458,7 @@ export class MeridianaApp {
           }
           this.dispatchAction(chosen);
         });
-    }, 40);
+    }, delayMs);
   }
 
   private getCurrentViewerId(gs: GameState): number {
@@ -511,6 +517,17 @@ export class MeridianaApp {
         dismissible: true,
         content: container,
         onClose: () => {
+          const p = this.state.gameState?.phase;
+          if (
+            p === 'draft' ||
+            p === 'mercato_nero' ||
+            p === 'relic_draft' ||
+            p === 'discard_excess' ||
+            p === 'raddoppio_choice' ||
+            (p === 'scommesse' && this.state.gameState?.bettingSubPhase === 'contest')
+          ) {
+            this.state.phaseSheetCollapsed = true;
+          }
           this.state.activeOverlay = 'none';
           this.render();
         },
@@ -563,7 +580,9 @@ export class MeridianaApp {
       soundToggle.type = 'button';
       soundToggle.className = `pill-btn${this.state.soundEnabled ? ' pill-btn--active' : ''}`;
       soundToggle.setAttribute('data-testid', 'toggle-sound');
-      soundToggle.setAttribute('aria-pressed', String(this.state.soundEnabled));
+      soundToggle.setAttribute('role', 'switch');
+      soundToggle.setAttribute('aria-checked', String(this.state.soundEnabled));
+      soundToggle.setAttribute('aria-label', 'Effetti audio');
       soundToggle.textContent = `Effetti audio: ${this.state.soundEnabled ? 'Attivi' : 'Disattivati'}`;
       soundToggle.addEventListener('click', () => {
         this.state.soundEnabled = !this.state.soundEnabled;
@@ -579,7 +598,9 @@ export class MeridianaApp {
       hapticsToggle.type = 'button';
       hapticsToggle.className = `pill-btn${this.state.hapticsEnabled ? ' pill-btn--active' : ''}`;
       hapticsToggle.setAttribute('data-testid', 'toggle-haptics');
-      hapticsToggle.setAttribute('aria-pressed', String(this.state.hapticsEnabled));
+      hapticsToggle.setAttribute('role', 'switch');
+      hapticsToggle.setAttribute('aria-checked', String(this.state.hapticsEnabled));
+      hapticsToggle.setAttribute('aria-label', 'Vibrazione tattile');
       hapticsToggle.textContent = `Vibrazione: ${this.state.hapticsEnabled ? 'Attiva' : 'Disattivata'}`;
       hapticsToggle.addEventListener('click', () => {
         this.state.hapticsEnabled = !this.state.hapticsEnabled;
@@ -593,7 +614,9 @@ export class MeridianaApp {
       motionToggle.type = 'button';
       motionToggle.className = `pill-btn${this.state.reducedMotion ? ' pill-btn--active' : ''}`;
       motionToggle.setAttribute('data-testid', 'toggle-reduced-motion');
-      motionToggle.setAttribute('aria-pressed', String(this.state.reducedMotion));
+      motionToggle.setAttribute('role', 'switch');
+      motionToggle.setAttribute('aria-checked', String(this.state.reducedMotion));
+      motionToggle.setAttribute('aria-label', 'Riduci animazioni');
       motionToggle.textContent = `Riduci animazioni: ${this.state.reducedMotion ? 'Sì' : 'No'}`;
       motionToggle.addEventListener('click', () => {
         this.state.reducedMotion = !this.state.reducedMotion;
@@ -679,6 +702,17 @@ export class MeridianaApp {
         dismissible: true,
         content: container,
         onClose: () => {
+          const p = this.state.gameState?.phase;
+          if (
+            p === 'draft' ||
+            p === 'mercato_nero' ||
+            p === 'relic_draft' ||
+            p === 'discard_excess' ||
+            p === 'raddoppio_choice' ||
+            (p === 'scommesse' && this.state.gameState?.bettingSubPhase === 'contest')
+          ) {
+            this.state.phaseSheetCollapsed = true;
+          }
           this.state.activeOverlay = 'none';
           this.render();
         },
@@ -689,7 +723,11 @@ export class MeridianaApp {
   }
 
   private renderPhaseSheet(gs: GameState, viewerId: number): HTMLElement | null {
-    if (this.state.isRevealing || this.shouldShowPrivacyCurtain(gs)) {
+    if (
+      this.state.isRevealing ||
+      this.state.phaseSheetCollapsed ||
+      this.shouldShowPrivacyCurtain(gs)
+    ) {
       return null;
     }
     const active = gs.players.find((p) => p.id === gs.activePlayerId);
@@ -762,7 +800,7 @@ export class MeridianaApp {
         }
         return createBottomSheet({
           title: 'Mercato Nero',
-          subtitle: `Hai ${active.vex} Vex · Schieramento gratuito`,
+          subtitle: `Hai ${active.vex} Vex · Costo di gioco già pagato`,
           dismissible: false,
           content: grid,
           primaryLabel: 'Compra',
@@ -883,18 +921,15 @@ export class MeridianaApp {
           const cardBtn = createCardElement({
             card,
             selected: picked,
+            interactive: !picked && this.state.discardSelectedIds.length < needed,
             testId: `hand-card-${card.id}`,
           });
-          cardBtn.addEventListener('click', () => {
-            if (picked) {
-              this.state.discardSelectedIds = this.state.discardSelectedIds.filter(
-                (id) => id !== card.id,
-              );
-            } else if (this.state.discardSelectedIds.length < needed) {
+          if (!picked && this.state.discardSelectedIds.length < needed) {
+            cardBtn.addEventListener('click', () => {
               this.state.discardSelectedIds = [...this.state.discardSelectedIds, card.id];
-            }
-            this.render();
-          });
+              this.render();
+            });
+          }
           grid.append(cardBtn);
         }
         return createBottomSheet({
@@ -911,6 +946,12 @@ export class MeridianaApp {
               cardIds: this.state.discardSelectedIds,
             });
           },
+          secondaryLabel: 'Ripristina',
+          secondaryDisabled: this.state.discardSelectedIds.length === 0,
+          onSecondary: () => {
+            this.state.discardSelectedIds = [];
+            this.render();
+          },
         });
       }
 
@@ -921,7 +962,7 @@ export class MeridianaApp {
         }
         const p = document.createElement('p');
         p.className = 'sheet-copy';
-        p.textContent = `Hai vinto ${pending.amount} Vex in Corsia ${pending.laneIndex + 1}. Puoi lasciarli come Raddoppio per la prossima Ora (2× se vinci ancora, 1× su parità, persi se perdi o non schieri carte).`;
+        p.textContent = `Hai vinto ${pending.amount} Vex in Corsia ${pending.laneIndex + 1}. Puoi lasciarli come Raddoppio per la prossima Ora (2× se vinci ancora, 1× su parità, persi se perdi o non giochi carte).`;
 
         return createBottomSheet({
           title: 'Raddoppio di Corsia',
@@ -1152,13 +1193,27 @@ export class MeridianaApp {
     text.className = 'update-banner__text';
     text.textContent = 'Nuova versione disponibile';
 
+    const actions = document.createElement('div');
+    actions.className = 'dock-tools';
+
+    const dismissBtn = document.createElement('button');
+    dismissBtn.type = 'button';
+    dismissBtn.className = 'btn btn--secondary btn--compact';
+    dismissBtn.setAttribute('aria-label', 'Chiudi avviso aggiornamento');
+    dismissBtn.textContent = 'Dopo';
+    dismissBtn.addEventListener('click', () => {
+      this.state.pendingUpdateApply = null;
+      this.render();
+    });
+
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'btn btn--primary btn--compact';
     btn.textContent = 'Aggiorna ora';
     btn.addEventListener('click', () => apply());
 
-    banner.append(text, btn);
+    actions.append(btn, dismissBtn);
+    banner.append(text, actions);
     return banner;
   }
 
@@ -1192,7 +1247,14 @@ export class MeridianaApp {
       this.root.append(setup);
       const overlay = this.renderOverlaySheet();
       if (overlay !== null) {
+        if (!this.state.wasSheetOpen) {
+          overlay.classList.add('sheet-backdrop--entering');
+          overlay.querySelector('.bottom-sheet')?.classList.add('bottom-sheet--entering');
+        }
+        this.state.wasSheetOpen = true;
         this.root.append(overlay);
+      } else {
+        this.state.wasSheetOpen = false;
       }
       return;
     }
@@ -1227,6 +1289,7 @@ export class MeridianaApp {
         betAllIn: this.state.betAllIn,
         canStartBetOnAnyLane: openableLanes.length > 0,
         openableLanes,
+        phaseSheetCollapsed: this.state.phaseSheetCollapsed,
       },
       {
         onOpenRules: () => {
@@ -1235,6 +1298,10 @@ export class MeridianaApp {
         },
         onOpenSettings: () => {
           this.state.activeOverlay = 'settings';
+          this.render();
+        },
+        onReopenPhaseSheet: () => {
+          this.state.phaseSheetCollapsed = false;
           this.render();
         },
         onRevealPrivacy: () => {
@@ -1281,6 +1348,9 @@ export class MeridianaApp {
             return;
           }
           if (this.state.selectedCardId !== null) {
+            this.state.selectedSlot = { laneIndex, slotIndex };
+            this.render();
+          } else {
             this.state.selectedSlot = { laneIndex, slotIndex };
             this.render();
           }
@@ -1432,14 +1502,27 @@ export class MeridianaApp {
       this.root.append(toast);
     }
 
-    const phaseSheet = this.renderPhaseSheet(gs, viewerId);
-    if (phaseSheet !== null) {
-      this.root.append(phaseSheet);
-    }
-
     const overlay = this.renderOverlaySheet();
     if (overlay !== null) {
+      overlay.classList.add('sheet-backdrop--overlay');
+      if (!this.state.wasSheetOpen) {
+        overlay.classList.add('sheet-backdrop--entering');
+        overlay.querySelector('.bottom-sheet')?.classList.add('bottom-sheet--entering');
+      }
+      this.state.wasSheetOpen = true;
       this.root.append(overlay);
+    } else {
+      const phaseSheet = this.renderPhaseSheet(gs, viewerId);
+      if (phaseSheet !== null) {
+        if (!this.state.wasSheetOpen) {
+          phaseSheet.classList.add('sheet-backdrop--entering');
+          phaseSheet.querySelector('.bottom-sheet')?.classList.add('bottom-sheet--entering');
+        }
+        this.state.wasSheetOpen = true;
+        this.root.append(phaseSheet);
+      } else {
+        this.state.wasSheetOpen = false;
+      }
     }
   }
 }

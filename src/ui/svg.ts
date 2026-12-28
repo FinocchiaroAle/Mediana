@@ -113,8 +113,7 @@ export function createVexChipSvg(denomination: 1 | 5 | 10 = 1, size = 18): SVGSV
     size,
     '0 0 24 24',
     `<circle cx="12" cy="12" r="9.5" fill="currentColor" stroke="var(--md-sys-color-surface, #FAF6F0)" stroke-width="2" stroke-dasharray="3.5 2.5"/>
-     <circle cx="12" cy="12" r="5" fill="none" stroke="var(--md-sys-color-surface, #FAF6F0)" stroke-width="1.4"/>
-     <title>${denomination} Vex</title>`,
+     <circle cx="12" cy="12" r="5" fill="none" stroke="var(--md-sys-color-surface, #FAF6F0)" stroke-width="1.4"/>`,
     `vex-chip-svg vex-chip--${denomination}`,
   );
 }

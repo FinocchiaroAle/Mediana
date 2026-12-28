@@ -87,7 +87,7 @@ export function renderSetupScreen(callbacks: SetupScreenCallbacks): HTMLElement 
     tutorialBtn.type = 'button';
     tutorialBtn.className = 'btn btn--ghost btn--compact';
     tutorialBtn.setAttribute('data-testid', 'tutorial-btn');
-    tutorialBtn.setAttribute('aria-label', 'Apri tutorial interattivo');
+    tutorialBtn.setAttribute('aria-label', 'Tutorial interattivo');
     tutorialBtn.textContent = 'Tutorial';
     tutorialBtn.addEventListener('click', callbacks.onOpenTutorial);
 
@@ -281,7 +281,7 @@ export function renderSetupScreen(callbacks: SetupScreenCallbacks): HTMLElement 
     startBtn.type = 'button';
     startBtn.className = 'btn btn--primary btn--lg';
     startBtn.setAttribute('data-testid', 'start-game-btn');
-    startBtn.setAttribute('aria-label', 'Inizia nuova partita');
+    startBtn.setAttribute('aria-label', 'Inizia Partita');
     startBtn.textContent = 'Inizia Partita';
     startBtn.addEventListener('click', () => callbacks.onStart(state));
     footer.append(startBtn);

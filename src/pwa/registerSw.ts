@@ -6,8 +6,10 @@ export function registerServiceWorker(
   }
 
   let refreshing = false;
+  let updateRequested = false;
+
   navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (refreshing) {
+    if (!updateRequested || refreshing) {
       return;
     }
     refreshing = true;
@@ -19,36 +21,60 @@ export function registerServiceWorker(
       return;
     }
     onUpdateReady(() => {
+      updateRequested = true;
       worker.postMessage({ type: 'SKIP_WAITING' });
     });
   };
 
-  const init = async (): Promise<void> => {
-    try {
-      const registration = await navigator.serviceWorker.register('./sw.js', {
-        scope: './',
-      });
+  const attachRegistration = (registration: ServiceWorkerRegistration): void => {
+    if (
+      registration.waiting !== null &&
+      (navigator.serviceWorker.controller !== null || registration.active !== null)
+    ) {
+      notifyWaiting(registration.waiting);
+    }
 
-      if (registration.waiting !== null && navigator.serviceWorker.controller !== null) {
-        notifyWaiting(registration.waiting);
+    registration.addEventListener('updatefound', () => {
+      const installing = registration.installing;
+      if (installing === null) {
+        return;
       }
-
-      registration.addEventListener('updatefound', () => {
-        const installing = registration.installing;
-        if (installing === null) {
-          return;
+      installing.addEventListener('statechange', () => {
+        if (
+          installing.state === 'installed' &&
+          (navigator.serviceWorker.controller !== null || registration.active !== null)
+        ) {
+          notifyWaiting(registration.waiting ?? installing);
         }
-        installing.addEventListener('statechange', () => {
-          if (
-            installing.state === 'installed' &&
-            navigator.serviceWorker.controller !== null
-          ) {
-            notifyWaiting(registration.waiting ?? installing);
-          }
-        });
+      });
+    });
+  };
+
+  const init = async (): Promise<void> => {
+    let registration: ServiceWorkerRegistration | undefined;
+    try {
+      registration = await navigator.serviceWorker.register('./sw.js', {
+        scope: './',
+        updateViaCache: 'none',
       });
     } catch {
-      // Service Worker registration failed (e.g., unsupported dev context)
+      try {
+        registration = await navigator.serviceWorker.getRegistration('./');
+      } catch {
+        registration = undefined;
+      }
+    }
+
+    if (registration !== undefined) {
+      attachRegistration(registration);
+      return;
+    }
+
+    try {
+      const readyReg = await navigator.serviceWorker.ready;
+      attachRegistration(readyReg);
+    } catch {
+      // Unsupported context
     }
   };
 

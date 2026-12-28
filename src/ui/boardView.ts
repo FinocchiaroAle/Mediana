@@ -38,11 +38,13 @@ export interface BoardUiState {
   readonly betAllIn: boolean;
   readonly canStartBetOnAnyLane: boolean;
   readonly openableLanes: readonly number[];
+  readonly phaseSheetCollapsed?: boolean;
 }
 
 export interface BoardCallbacks {
   readonly onOpenRules: () => void;
   readonly onOpenSettings: () => void;
+  readonly onReopenPhaseSheet?: () => void;
   readonly onRevealPrivacy: () => void;
   readonly onSelectHandCard: (cardId: string) => void;
   readonly onClickOwnSlot: (laneIndex: number, slotIndex: number) => void;
@@ -91,6 +93,11 @@ export function renderBoardView(ui: BoardUiState, cb: BoardCallbacks): HTMLEleme
   const topBar = document.createElement('header');
   topBar.className = 'top-bar';
   topBar.setAttribute('data-testid', 'top-bar');
+  const activePlayer = view.players.find((p) => p.id === view.activePlayerId);
+  topBar.setAttribute(
+    'data-active-seat',
+    ui.isRevealing ? 'reveal' : (activePlayer?.seatType ?? 'human'),
+  );
 
   const metaRow = document.createElement('div');
   metaRow.className = 'top-bar__meta';
@@ -110,7 +117,7 @@ export function renderBoardView(ui: BoardUiState, cb: BoardCallbacks): HTMLEleme
   eventEl.setAttribute('data-testid', 'event-indicator');
   const currEv = EVENT_INFO[view.currentEvent].name;
   const nextEv = view.nextEvent !== null ? EVENT_INFO[view.nextEvent].name : null;
-  eventEl.textContent = nextEv !== null ? `${currEv} · Prox: ${nextEv}` : currEv;
+  eventEl.textContent = nextEv !== null ? `${currEv} · Prossimo: ${nextEv}` : currEv;
   eventEl.title = EVENT_INFO[view.currentEvent].desc;
 
   const iconWrap = document.createElement('div');
@@ -206,7 +213,7 @@ export function renderBoardView(ui: BoardUiState, cb: BoardCallbacks): HTMLEleme
     lawEl.setAttribute('data-testid', `lane-law-${lane.index}`);
     const currLawName = LAW_INFO[lane.currentLaw].name;
     const nextLawName = lane.nextLaw !== null ? LAW_INFO[lane.nextLaw].name : null;
-    lawEl.textContent = nextLawName !== null ? `${currLawName} · → ${nextLawName}` : currLawName;
+    lawEl.textContent = nextLawName !== null ? `${currLawName} · Prossima: ${nextLawName}` : currLawName;
     lawEl.title = LAW_INFO[lane.currentLaw].desc;
 
     const badgesWrap = document.createElement('div');
@@ -372,8 +379,6 @@ export function renderBoardView(ui: BoardUiState, cb: BoardCallbacks): HTMLEleme
           !ui.isRevealing &&
           view.phase === 'schieramento' &&
           view.activePlayerId === viewer.id &&
-          ui.selectedCardId !== null &&
-          !ui.dualUseMode &&
           !ui.scambioMode &&
           !ui.lanternaMode;
         const slotBtn = document.createElement('button');
@@ -759,6 +764,15 @@ export function renderBoardView(ui: BoardUiState, cb: BoardCallbacks): HTMLEleme
     priBtn.addEventListener('click', cb.onPrimaryAction);
 
     actionRow.append(secBtn, priBtn);
+  } else if (ui.phaseSheetCollapsed && isViewerTurn && cb.onReopenPhaseSheet !== undefined) {
+    const reopenBtn = document.createElement('button');
+    reopenBtn.type = 'button';
+    reopenBtn.className = 'btn btn--primary';
+    reopenBtn.setAttribute('data-testid', 'primary-cta-btn');
+    reopenBtn.setAttribute('aria-label', `Apri ${PHASE_LABELS[view.phase]}`);
+    reopenBtn.textContent = `Apri ${PHASE_LABELS[view.phase]}`;
+    reopenBtn.addEventListener('click', cb.onReopenPhaseSheet);
+    actionRow.append(reopenBtn);
   } else {
     const waitingInfo = document.createElement('p');
     waitingInfo.className = 'dock-waiting-text';
