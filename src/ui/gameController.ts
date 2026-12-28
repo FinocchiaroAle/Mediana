@@ -1,7 +1,12 @@
 import { aiWorkerClient } from '../ai/workerClient.ts';
 import { haptics } from '../audio/haptics.ts';
 import { soundSynth } from '../audio/synth.ts';
-import { getDeployCost, MAX_OPEN_BET } from '../engine/constants.ts';
+import {
+  getDeployCost,
+  MAX_OPEN_BET,
+  MAX_SLOTS_DEFAULT,
+  MAX_SLOTS_STRETTOIA,
+} from '../engine/constants.ts';
 import { createInitialGame, stepGame, toPublicView } from '../engine/index.ts';
 import type {
   Card,
@@ -12,6 +17,26 @@ import type {
   PublicGameView,
   RelicId,
 } from '../engine/types.ts';
+import {
+  animateFlip,
+  captureRects,
+  horizontalErrorShake,
+  motionEngine,
+} from '../motion/motionEngine.ts';
+import {
+  playBetChipsArc,
+  playCardSelect,
+  playComboLink,
+  playDealSequence,
+  playDeployImpact,
+  playEndGameRain,
+  playFaceDownFlipDeploy,
+  playLaneDefeat,
+  playLaneVictory,
+  playRevealLaneStep,
+  playTurnSunArc,
+} from '../motion/choreographies.ts';
+import { attachCardGestures } from '../motion/gestureDrag.ts';
 import { registerServiceWorker } from '../pwa/registerSw.ts';
 import {
   clearActiveMatch,
@@ -28,22 +53,17 @@ import {
   type SetupConfigSelection,
   type UserSettings,
 } from '../storage/store.ts';
-import { captureCardRects, flipAnimateCards, shakeHorizontal } from './animEngine.ts';
+import { createPokerChipStack } from './chips.ts';
+import { renderHandFan } from './handFan.ts';
+import { COMBO_LABELS, EVENT_INFO, THEMES, type ThemeId } from './i18n.ts';
+import { createUiIconSvg } from './icons.ts';
+import { renderHorizontalLaneRow } from './laneRow.ts';
 import {
-  animateScoreRollup,
-  flyPokerChipsToLane,
-  playComboHopAndRollup,
-  playDealStagger,
-  playDeploySlam,
-  playEndGameCascade,
-  playLaneWinBurst,
-  playPhaseBanner,
-} from './choreography.ts';
-import { attachCardGestures } from './dragController.ts';
-import { renderGameBoard } from './gameBoard.ts';
-import { renderHomeScreen } from './homeScreen.ts';
-import { THEMES, type ThemeId } from './i18n.ts';
-import { renderNewGameSheet } from './newGameSheet.ts';
+  createTutorialGameState,
+  renderSpotlightOverlay,
+  resolveTutorialStep,
+} from './playableTutorial.ts';
+import { AppRouter } from './router.ts';
 import {
   renderBettingSheet,
   renderBlackMarketSheet,
@@ -52,30 +72,39 @@ import {
   renderDraftSheet,
   renderGameOverSheet,
   renderGuideSheet,
+  renderHomeScreen,
+  renderLaneInspectorSheet,
+  renderNewGameSheet,
   renderPauseModal,
   renderPrivacyCurtain,
   renderRaddoppioSheet,
   renderRelicDraftSheet,
   renderSettingsSheet,
-} from './phaseSheets.ts';
-import {
-  createTutorialGameState,
-  renderSpotlightOverlay,
-  resolveTutorialStep,
-} from './playableTutorial.ts';
-import { AppRouter } from './router.ts';
+  type HomeTab,
+} from './sheets.ts';
 
-type OverlayKind = 'none' | 'new_game' | 'pause' | 'guide' | 'settings' | 'inspector';
+type OverlayKind =
+  | 'none'
+  | 'new_game'
+  | 'pause'
+  | 'guide'
+  | 'settings'
+  | 'inspector_card'
+  | 'inspector_lane';
 
 export class MeridianaApp {
   private readonly root: HTMLElement;
   private readonly fxOverlay: HTMLElement;
+  private readonly skyWash: HTMLElement;
   private readonly cardRegistry = new Map<string, HTMLButtonElement>();
   private readonly router: AppRouter;
 
   private screen: 'home' | 'game' = 'home';
+  private homeTab: HomeTab = 'home';
   private overlay: OverlayKind = 'none';
   private inspectorCard: Card | null = null;
+  private inspectorLaneIdx: number | null = null;
+  private inspectorCustodeFocus = false;
   private confirmRestart = false;
 
   private gameState: GameState | null = null;
@@ -93,7 +122,6 @@ export class MeridianaApp {
 
   private settings: UserSettings = loadSettings();
   private stats: AllModeStats = loadStats();
-  private phaseSheetCollapsed = false;
   private knownHandIds = new Set<string>();
   private tutorialActive = false;
   private tutorialPassedSchieramento = false;
@@ -115,7 +143,7 @@ export class MeridianaApp {
   private betAmount: number | null = 1;
   private betAllIn = false;
 
-  // Reveal choreography
+  // Reveal sequencing
   private isRevealing = false;
   private revealBreakdowns: readonly LaneRevealBreakdown[] = [];
   private revealStepIndex = 0;
@@ -129,9 +157,14 @@ export class MeridianaApp {
 
   constructor(root: HTMLElement) {
     this.root = root;
+
+    const grain = document.createElement('div');
+    grain.className = 'table-grain';
+    this.skyWash = document.createElement('div');
+    this.skyWash.className = 'sky-wash';
     this.fxOverlay = document.createElement('div');
     this.fxOverlay.id = 'fx-overlay';
-    document.body.append(this.fxOverlay);
+    document.body.append(grain, this.skyWash, this.fxOverlay);
 
     this.router = new AppRouter(() => this.handleSystemBack());
 
@@ -152,8 +185,13 @@ export class MeridianaApp {
   }
 
   private handleSystemBack(): void {
-    if (this.overlay === 'inspector' || this.overlay === 'new_game') {
+    if (
+      this.overlay === 'inspector_card' ||
+      this.overlay === 'inspector_lane' ||
+      this.overlay === 'new_game'
+    ) {
       this.inspectorCard = null;
+      this.inspectorLaneIdx = null;
       this.overlay = 'none';
       this.render();
       return;
@@ -166,6 +204,11 @@ export class MeridianaApp {
     if (this.overlay === 'pause') {
       this.confirmRestart = false;
       this.overlay = 'none';
+      this.render();
+      return;
+    }
+    if (this.screen === 'home' && this.homeTab !== 'home') {
+      this.homeTab = 'home';
       this.render();
       return;
     }
@@ -184,12 +227,13 @@ export class MeridianaApp {
 
   private openOverlay(kind: OverlayKind): void {
     this.overlay = kind;
-    this.router.push(kind === 'none' ? 'home' : kind);
+    this.router.push(kind === 'none' ? 'home' : kind === 'inspector_card' || kind === 'inspector_lane' ? 'inspector' : kind);
     this.render();
   }
 
   private closeOverlayTo(next: OverlayKind = 'none'): void {
     this.inspectorCard = null;
+    this.inspectorLaneIdx = null;
     this.confirmRestart = false;
     this.overlay = next;
     this.router.popSilently();
@@ -206,13 +250,19 @@ export class MeridianaApp {
     return el;
   };
 
-  private getHoveredLane = (clientX: number, clientY: number): number | null => {
-    const pods = document.querySelectorAll<HTMLElement>('[data-lane-index]');
+  private getValidDropTarget = (clientX: number, clientY: number) => {
+    if (this.gameState === null) return null;
+    const pods = document.querySelectorAll<HTMLElement>('.lane-row--drop-target[data-lane-index]');
     for (const pod of pods) {
       const r = pod.getBoundingClientRect();
       if (clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom) {
-        const idx = Number.parseInt(pod.dataset.laneIndex ?? '', 10);
-        return Number.isNaN(idx) ? null : idx;
+        const laneIndex = Number.parseInt(pod.dataset.laneIndex ?? '', 10);
+        if (Number.isNaN(laneIndex)) return null;
+        const emptySlot = pod.querySelector<HTMLElement>('.lane-slots--self .lane-slot--highlight');
+        return {
+          laneIndex,
+          targetRect: emptySlot?.getBoundingClientRect() ?? null,
+        };
       }
     }
     return null;
@@ -230,6 +280,23 @@ export class MeridianaApp {
     themeMeta.content = meta.themeColor;
   }
 
+  private syncSkyPhase(gs: GameState | null): void {
+    if (gs === null) {
+      this.skyWash.style.setProperty('--sky-phase', 'var(--sky-alba)');
+      return;
+    }
+    const p = gs.totalOre <= 1 ? 0 : (gs.ora - 1) / (gs.totalOre - 1);
+    const v =
+      p < 0.3
+        ? 'var(--sky-alba)'
+        : p < 0.65
+          ? 'var(--sky-zenit)'
+          : p < 0.9
+            ? 'var(--sky-tramonto)'
+            : 'var(--sky-notte)';
+    this.skyWash.style.setProperty('--sky-phase', v);
+  }
+
   private showToast(msg: string): void {
     this.toastMessage = msg;
     if (this.toastTimerId !== null) window.clearTimeout(this.toastTimerId);
@@ -241,6 +308,7 @@ export class MeridianaApp {
   }
 
   private clearTimers(): void {
+    motionEngine.skipAll();
     if (this.aiTimerId !== null) {
       window.clearTimeout(this.aiTimerId);
       this.aiTimerId = null;
@@ -270,7 +338,6 @@ export class MeridianaApp {
     this.betLaneIndex = null;
     this.betAmount = 1;
     this.betAllIn = false;
-    this.phaseSheetCollapsed = false;
   }
 
   private startNewMatch(setup: SetupConfigSelection): void {
@@ -289,16 +356,9 @@ export class MeridianaApp {
       seed,
       players: setup.seats,
       ...(setup.mode === 'solitaire'
-        ? {
-            unlockedRelics: unlocks.unlockedRelics,
-            unlockedJokers: unlocks.unlockedJokers,
-          }
+        ? { unlockedRelics: unlocks.unlockedRelics, unlockedJokers: unlocks.unlockedJokers }
         : {}),
-      rules: {
-        enableEvents: adv,
-        enableLaws: adv,
-        enableRaddoppio: adv,
-      },
+      rules: { enableEvents: adv, enableLaws: adv, enableRaddoppio: adv },
     });
     this.lastRevealedHumanId = null;
     this.tutorialActive = false;
@@ -308,6 +368,7 @@ export class MeridianaApp {
     this.router.push('game');
     this.resetSelections();
     this.persistMatch();
+    this.syncSkyPhase(this.gameState);
     this.render();
     this.scheduleAiIfNeeded();
   }
@@ -336,6 +397,7 @@ export class MeridianaApp {
     this.screen = 'game';
     this.overlay = 'none';
     this.router.push('game');
+    this.syncSkyPhase(this.gameState);
     this.render();
   }
 
@@ -347,6 +409,7 @@ export class MeridianaApp {
     this.router.clearAllSilently();
     this.screen = 'home';
     this.overlay = 'none';
+    this.syncSkyPhase(null);
     this.render();
   }
 
@@ -365,8 +428,8 @@ export class MeridianaApp {
       soundSynth.playError();
       haptics.tap();
       const el = this.cardRegistry.get(cardId);
-      if (el !== undefined) shakeHorizontal(el);
-      this.showToast(`Servono ${needed} Vex`);
+      if (el !== undefined) horizontalErrorShake(el);
+      this.showToast(`Servono ${needed} Vex (scarta carte per +1V)`);
       return false;
     }
 
@@ -382,8 +445,8 @@ export class MeridianaApp {
       soundSynth.playError();
       haptics.tap();
       const laneEl = document.querySelector<HTMLElement>(`[data-testid="lane-${laneIndex}"]`);
-      if (laneEl !== null) shakeHorizontal(laneEl);
-      this.showToast('Fascia piena o mossa non valida');
+      if (laneEl !== null) horizontalErrorShake(laneEl);
+      this.showToast('Fascia piena o carta non giocabile qui');
       return false;
     }
 
@@ -400,16 +463,17 @@ export class MeridianaApp {
 
   private dispatchAction(action: GameAction): void {
     if (this.gameState === null) return;
-    const prevPhase = this.gameState.phase;
+    const prevTurn = this.gameState.ora;
     const res = stepGame(this.gameState, action);
     if (res.error !== undefined) {
       soundSynth.playError();
-      this.showToast('Mossa non consentita');
+      this.showToast('Mossa non consentita in questo momento');
       return;
     }
 
     this.gameState = res.state;
     this.resetSelections();
+    this.syncSkyPhase(this.gameState);
 
     if (res.state.phase === 'game_over') {
       if (!this.tutorialActive) {
@@ -430,7 +494,7 @@ export class MeridianaApp {
       this.persistMatch();
     }
 
-    // In tutorial, after placing the 2nd card (Coppia), auto-pass Schieramento for both to jump straight into Betting
+    // Tutorial convenience transition
     if (
       this.tutorialActive &&
       res.state.phase === 'schieramento' &&
@@ -454,19 +518,14 @@ export class MeridianaApp {
       return;
     }
 
-    if (action.type === 'DEPLOY_CARD') {
-      soundSynth.playCardSlam();
-      haptics.tap();
-    } else if (action.type === 'DRAFT_PICK') {
+    if (action.type === 'DRAFT_PICK') {
       soundSynth.playDeploy();
       haptics.tap();
     } else if (action.type === 'BET_OPEN' || action.type === 'BET_CALL' || action.type === 'BET_RAISE') {
-      soundSynth.playChip();
-      haptics.confirm();
       const laneEl = document.querySelector<HTMLElement>(`[data-testid="lane-${action.laneIndex}"]`);
       const walletEl = document.querySelector<HTMLElement>('[data-testid="player-vex"]');
       const amt = action.type === 'BET_OPEN' ? action.amount : action.type === 'BET_RAISE' ? action.raiseBy : 1;
-      flyPokerChipsToLane(this.fxOverlay, walletEl, laneEl, amt);
+      playBetChipsArc(this.fxOverlay, walletEl, laneEl, amt);
     } else if (action.type === 'BET_FOLD') {
       soundSynth.playFold();
       haptics.tap();
@@ -484,13 +543,17 @@ export class MeridianaApp {
         const laneEl = document.querySelector<HTMLElement>(`[data-testid="lane-${action.laneIndex}"]`);
         const cardEl = this.cardRegistry.get(action.cardId) ?? null;
         const cardHouse = cardEl?.dataset.house as Card['house'] | undefined;
-        playDeploySlam(this.fxOverlay, laneEl, cardEl, cardHouse ?? null);
+        if (action.faceDown) {
+          playFaceDownFlipDeploy(cardEl);
+        } else {
+          playDeployImpact(this.fxOverlay, laneEl, cardEl, cardHouse ?? null);
+        }
       }
-      if (prevPhase !== 'schieramento' && res.state.phase === 'schieramento') {
-        playPhaseBanner(this.fxOverlay, `Turno ${res.state.ora}/${res.state.totalOre}`);
+      if (res.state.ora > prevTurn && res.state.phase !== 'game_over') {
+        playTurnSunArc(this.fxOverlay, res.state.ora, res.state.totalOre);
       }
       if (res.state.phase === 'game_over') {
-        playEndGameCascade(this.fxOverlay);
+        playEndGameRain(this.fxOverlay);
       }
       this.scheduleAiIfNeeded();
     }
@@ -503,48 +566,48 @@ export class MeridianaApp {
     this.revealStepIndex = 0;
     this.render();
 
-    const triggerStepEffects = (idx: number) => {
+    const triggerStep = (idx: number) => {
       const bd = this.revealBreakdowns[idx];
       if (bd === undefined) return;
-      soundSynth.playFlip();
       const laneEl = document.querySelector<HTMLElement>(`[data-testid="lane-${bd.laneIndex}"]`);
+      playRevealLaneStep(laneEl);
+
       const scoreEl = document.querySelector<HTMLElement>(
-        `[data-testid="lane-score-${bd.laneIndex}"] .lane-score-self`,
+        `[data-testid="lane-score-${bd.laneIndex}"] .lane-duel__self`,
       );
       const viewerId = this.gameState !== null ? this.getViewerId(this.gameState) : 0;
       const myScore = bd.playerScores.find((ps) => ps.playerId === viewerId);
       if (myScore !== undefined && myScore.combos.length > 0) {
-        playComboHopAndRollup(laneEl, scoreEl, myScore.totalForce, idx);
-      } else if (scoreEl !== null && myScore !== undefined) {
-        animateScoreRollup(scoreEl, myScore.totalForce);
+        const label = myScore.combos.map((c) => COMBO_LABELS[c.name]).join(' + ');
+        playComboLink(this.fxOverlay, laneEl, scoreEl, label, myScore.totalForce, idx);
       }
-      if (bd.winnerId !== null) {
-        const targetEl =
-          bd.winnerId === viewerId
-            ? document.querySelector<HTMLElement>('[data-testid="player-sigilli"]')
-            : document.querySelector<HTMLElement>(`[data-testid="opponent-chip-${bd.winnerId}"]`);
-        playLaneWinBurst(this.fxOverlay, laneEl, targetEl);
+      if (bd.winnerId === viewerId) {
+        const targetEl = document.querySelector<HTMLElement>('[data-testid="player-sigilli"]');
+        playLaneVictory(this.fxOverlay, laneEl, targetEl);
+      } else if (bd.winnerId !== null) {
+        playLaneDefeat(laneEl);
       }
     };
 
-    triggerStepEffects(0);
-    const stepTime = this.settings.reducedMotion ? 90 : 680;
+    triggerStep(0);
+    const stepMs = this.settings.reducedMotion ? 90 : 700;
     const advance = (): void => {
       if (!this.isRevealing) return;
       if (this.revealStepIndex + 1 < this.revealBreakdowns.length) {
         this.revealStepIndex += 1;
         this.render();
-        triggerStepEffects(this.revealStepIndex);
-        this.revealTimerId = window.setTimeout(advance, stepTime);
+        triggerStep(this.revealStepIndex);
+        this.revealTimerId = window.setTimeout(advance, stepMs);
       } else {
         this.finishReveal();
       }
     };
-    this.revealTimerId = window.setTimeout(advance, stepTime);
+    this.revealTimerId = window.setTimeout(advance, stepMs);
   }
 
   private finishReveal(): void {
     if (!this.isRevealing) return;
+    motionEngine.skipAll();
     if (this.revealTimerId !== null) {
       window.clearTimeout(this.revealTimerId);
       this.revealTimerId = null;
@@ -556,7 +619,7 @@ export class MeridianaApp {
     haptics.win();
     this.render();
     if (this.gameState !== null && this.gameState.phase === 'game_over') {
-      playEndGameCascade(this.fxOverlay);
+      playEndGameRain(this.fxOverlay);
     }
     this.scheduleAiIfNeeded();
   }
@@ -617,25 +680,33 @@ export class MeridianaApp {
   }
 
   private computeGuideMessage(view: PublicGameView): string {
-    if (this.isRevealing) return 'Tocca per velocizzare';
+    if (this.isRevealing) return 'Tocca la plancia per saltare';
     if (view.activePlayerId !== view.viewerId) {
       const name = view.players.find((p) => p.id === view.activePlayerId)?.name ?? 'IA';
       return `Attendi ${name}…`;
     }
-    if (this.dualUseMode) return 'Tocca carte (+1 Vex)';
+    if (this.dualUseMode) return 'Tocca carte da scartare (+1 Vex)';
     if (this.scambioMode) {
-      return this.scambioOwn === null ? 'Tocca una tua carta' : 'Tocca carta avversaria';
+      return this.scambioOwn === null ? 'Tocca tua carta scoperta' : 'Tocca carta avversaria';
     }
     if (this.lanternaMode) return 'Tocca carta coperta';
-    if (this.selectedCardId !== null) return 'Trascina o tocca una fascia';
-    if (view.phase === 'schieramento') return 'Scegli una carta';
-    if (view.phase === 'draft') return 'Scegli dal mercato';
-    if (view.phase === 'mercato_nero') return 'Mercato nero o Salta';
+    const sel = view.viewerHand.find((c) => c.id === this.selectedCardId);
+    if (sel !== undefined) {
+      const viewer = view.players.find((p) => p.id === view.viewerId)!;
+      const cost = getDeployCost(sel);
+      if (cost > viewer.vex + this.dualUseCardIds.length) {
+        return `Servono ${cost} Vex · usa Scarta +1V`;
+      }
+      return 'Trascina o tocca una fascia';
+    }
+    if (view.phase === 'schieramento') return 'Scegli una carta o Passa';
+    if (view.phase === 'draft') return 'Scegli una carta dal Draft';
+    if (view.phase === 'mercato_nero') return 'Compra o Salta';
     if (view.phase === 'scommesse') return 'Apri o rispondi';
-    return 'Pronto al turno successivo';
+    return 'Turno pronto';
   }
 
-  private renderOverlay(): HTMLElement | null {
+  private renderOverlay(view: PublicGameView | null): HTMLElement | null {
     if (this.overlay === 'new_game') {
       return renderNewGameSheet({
         initial: this.lastSetup,
@@ -643,7 +714,6 @@ export class MeridianaApp {
         onClose: () => this.closeOverlayTo('none'),
       });
     }
-
     if (this.overlay === 'pause') {
       return renderPauseModal({
         confirmRestart: this.confirmRestart,
@@ -665,15 +735,14 @@ export class MeridianaApp {
           this.router.clearAllSilently();
           this.overlay = 'none';
           this.screen = 'home';
+          this.syncSkyPhase(null);
           this.render();
         },
       });
     }
-
     if (this.overlay === 'guide') {
       return renderGuideSheet(() => this.closeOverlayTo(this.screen === 'game' ? 'pause' : 'none'));
     }
-
     if (this.overlay === 'settings') {
       return renderSettingsSheet({
         settings: this.settings,
@@ -714,18 +783,22 @@ export class MeridianaApp {
         onClose: () => this.closeOverlayTo(this.screen === 'game' ? 'pause' : 'none'),
       });
     }
-
-    if (this.overlay === 'inspector' && this.inspectorCard !== null) {
+    if (this.overlay === 'inspector_card' && this.inspectorCard !== null) {
       return renderCardInspectorSheet(this.inspectorCard, () => this.closeOverlayTo('none'));
     }
-
+    if (this.overlay === 'inspector_lane' && this.inspectorLaneIdx !== null && view !== null) {
+      const lane = view.lanes[this.inspectorLaneIdx];
+      if (lane !== undefined) {
+        return renderLaneInspectorSheet(view, lane, this.inspectorCustodeFocus, () =>
+          this.closeOverlayTo('none'),
+        );
+      }
+    }
     return null;
   }
 
   private renderPhaseSheet(gs: GameState, viewerId: number): HTMLElement | null {
-    if (this.isRevealing || this.phaseSheetCollapsed || this.shouldShowCurtain(gs)) {
-      return null;
-    }
+    if (this.isRevealing || this.shouldShowCurtain(gs)) return null;
     const active = gs.players.find((p) => p.id === gs.activePlayerId);
     if (active === undefined || active.seatType !== 'human' || active.id !== viewerId) {
       return null;
@@ -751,9 +824,7 @@ export class MeridianaApp {
               });
             }
           },
-          () => this.openOverlay('pause'),
         );
-
       case 'mercato_nero':
         return renderBlackMarketSheet(
           view,
@@ -772,15 +843,13 @@ export class MeridianaApp {
               });
             }
           },
-          () => {
+          () =>
             this.dispatchAction({
               type: 'BUY_BLACK_MARKET',
               playerId: viewerId,
               cardId: null,
-            });
-          },
+            }),
         );
-
       case 'relic_draft':
         return renderRelicDraftSheet(
           view,
@@ -809,7 +878,6 @@ export class MeridianaApp {
             }
           },
         );
-
       case 'scommesse': {
         const openable = Array.from(
           new Set(
@@ -838,12 +906,11 @@ export class MeridianaApp {
           },
           onOpenBet: () => {
             if (this.betLaneIndex !== null) {
-              const vex = active.vex;
               this.dispatchAction({
                 type: 'BET_OPEN',
                 playerId: viewerId,
                 laneIndex: this.betLaneIndex,
-                amount: this.betAllIn ? Math.max(1, vex) : (this.betAmount ?? 1),
+                amount: this.betAllIn ? Math.max(1, active.vex) : (this.betAmount ?? 1),
                 allIn: this.betAllIn,
                 dualUseDiscardIds: [],
               });
@@ -872,10 +939,8 @@ export class MeridianaApp {
               playerId: viewerId,
               laneIndex: view.contestedLaneIndex ?? 0,
             }),
-          onPause: () => this.openOverlay('pause'),
         });
       }
-
       case 'discard_excess':
         return renderDiscardExcessSheet(
           view,
@@ -893,7 +958,6 @@ export class MeridianaApp {
               cardIds: this.discardSelectedIds,
             }),
         );
-
       case 'raddoppio_choice':
         return renderRaddoppioSheet(view, (leave) =>
           this.dispatchAction({
@@ -903,191 +967,430 @@ export class MeridianaApp {
             leaveOnLane: leave,
           }),
         );
-
       default:
         return null;
     }
   }
 
-  public render(): void {
-    const prevRects = captureCardRects(this.cardRegistry);
-    this.root.replaceChildren();
+  private renderMatchBoard(gs: GameState, view: PublicGameView): {
+    readonly board: HTMLElement;
+    readonly newlyAddedHandEls: HTMLElement[];
+  } {
+    const viewer = view.players.find((p) => p.id === view.viewerId) ?? view.players[0]!;
+    const opponents = view.players.filter((p) => p.id !== viewer.id);
+    const activePlayer = view.players.find((p) => p.id === view.activePlayerId);
+    const isViewerTurn = !this.isRevealing && view.activePlayerId === viewer.id;
 
-    let newlyAddedHandEls: HTMLElement[] = [];
+    const shell = document.createElement('div');
+    shell.className = 'screen game-shell';
+    shell.setAttribute('data-testid', 'game-board');
 
-    if (this.screen === 'home' || this.gameState === null) {
-      const saved = loadSavedMatch();
-      const home = renderHomeScreen({
-        hasSavedMatch: saved !== null,
-        savedSubtitle:
-          saved !== null
-            ? `Turno ${saved.gameState.ora}/${saved.gameState.totalOre}`
-            : null,
-        onContinue: () => {
-          const payload = loadSavedMatch();
-          if (payload !== null) {
-            this.gameState = payload.gameState;
-            this.lastRevealedHumanId = payload.lastRevealedHumanId;
-            this.lastSetup = payload.lastSetup;
-            this.screen = 'game';
-            this.overlay = 'none';
-            this.router.push('game');
-            this.render();
-            this.scheduleAiIfNeeded();
-          }
-        },
-        onOpenNewGame: () => this.openOverlay('new_game'),
-        onOpenTutorial: () => this.startPlayableTutorial(),
-        onOpenSettings: () => this.openOverlay('settings'),
-      });
-      this.root.append(home);
+    // Zone 1: Top Bar (48px)
+    const topBar = document.createElement('header');
+    topBar.className = 'top-bar';
+    topBar.setAttribute('data-testid', 'top-bar');
+    topBar.setAttribute(
+      'data-active-seat',
+      this.isRevealing ? 'reveal' : (activePlayer?.seatType ?? 'human'),
+    );
+
+    const infoWrap = document.createElement('div');
+    infoWrap.className = 'top-bar__info';
+
+    const turnRow = document.createElement('div');
+    turnRow.className = 'top-bar__turn';
+
+    const turnPill = document.createElement('span');
+    turnPill.className = 'pill pill--accent tabular';
+    turnPill.setAttribute('data-testid', 'turn-indicator');
+    turnPill.textContent = `Turno ${view.ora}/${view.totalOre}`;
+
+    const phasePill = document.createElement('span');
+    phasePill.className = 'pill';
+    phasePill.setAttribute('data-testid', 'phase-indicator');
+    phasePill.textContent = this.isRevealing
+      ? 'Rivelazione'
+      : view.phase === 'schieramento'
+        ? 'Schiera'
+        : view.phase === 'scommesse'
+          ? 'Scommesse'
+          : view.phase === 'draft'
+            ? 'Draft'
+            : view.phase === 'mercato_nero'
+              ? 'Mercato'
+              : 'Reliquia';
+    turnRow.append(turnPill, phasePill);
+
+    if (view.rules?.enableEvents) {
+      const ev = document.createElement('span');
+      ev.className = 'pill';
+      ev.setAttribute('data-testid', 'event-indicator');
+      ev.textContent = EVENT_INFO[view.currentEvent].name;
+      turnRow.append(ev);
+    }
+
+    const oppWrap = document.createElement('div');
+    oppWrap.className = 'top-bar__opponents';
+    if (view.mode === 'solitaire') {
+      const goalChip = document.createElement('span');
+      goalChip.className = 'opp-chip tabular';
+      goalChip.textContent = `Obiettivo ${viewer.sigilli}/${view.solitaireGoal}`;
+      oppWrap.append(goalChip);
+    } else if (opponents.length === 1) {
+      const opp = opponents[0]!;
+      const chip = document.createElement('span');
+      chip.className = `opp-chip tabular${opp.id === view.activePlayerId ? ' opp-chip--active' : ''}`;
+      chip.setAttribute('data-testid', `opponent-chip-${opp.id}`);
+
+      const n = document.createElement('span');
+      n.className = 'opp-chip__name';
+      n.textContent = opp.name;
+
+      const sStat = document.createElement('span');
+      sStat.className = 'opp-chip__stat';
+      sStat.setAttribute('aria-label', `${opp.sigilli} Sigilli`);
+      sStat.append(createUiIconSvg('sigillo', 13), document.createTextNode(String(opp.sigilli)));
+
+      const vStat = document.createElement('span');
+      vStat.className = 'opp-chip__stat';
+      vStat.setAttribute('aria-label', `${opp.vex} Vex`);
+      vStat.append(createUiIconSvg('coin', 13), document.createTextNode(String(opp.vex)));
+
+      chip.append(n, sStat, vStat);
+      oppWrap.append(chip);
     } else {
-      const gs = this.gameState;
-      const viewerId = this.getViewerId(gs);
-      const view = toPublicView(gs, viewerId);
+      const activeOpp = opponents.find((o) => o.id === view.activePlayerId);
+      const chip = document.createElement('span');
+      chip.className = `opp-chip tabular${activeOpp !== undefined ? ' opp-chip--active' : ''}`;
+      chip.setAttribute('data-testid', 'opponent-chip-summary');
+      chip.append(
+        createUiIconSvg('bot', 14),
+        document.createTextNode(
+          activeOpp !== undefined ? `Turno: ${activeOpp.name}` : `${opponents.length} avversari`,
+        ),
+      );
+      oppWrap.append(chip);
+    }
 
-      const board = renderGameBoard(
+    infoWrap.append(turnRow, oppWrap);
+
+    const pauseBtn = document.createElement('button');
+    pauseBtn.type = 'button';
+    pauseBtn.className = 'icon-btn';
+    pauseBtn.setAttribute('data-testid', 'pause-btn');
+    pauseBtn.setAttribute('aria-label', 'Apri menu pausa');
+    pauseBtn.append(createUiIconSvg('pause', 20));
+    pauseBtn.addEventListener('click', () => {
+      this.confirmRestart = false;
+      this.openOverlay('pause');
+    });
+
+    topBar.append(infoWrap, pauseBtn);
+    shell.append(topBar);
+
+    // Zone 2: Horizontal Stacked Lanes Arena
+    const arena = document.createElement('main');
+    arena.className = 'board-arena';
+    arena.setAttribute('data-testid', 'board-arena');
+    arena.setAttribute('data-lane-count', String(view.laneCount));
+    if (this.isRevealing) {
+      arena.addEventListener('click', () => this.finishReveal());
+    }
+
+    for (const lane of view.lanes) {
+      const revealBd = this.isRevealing
+        ? this.revealBreakdowns.slice(0, this.revealStepIndex + 1).find((b) => b.laneIndex === lane.index)
+        : undefined;
+      const myCards = lane.slotsByPlayer[viewer.id] ?? [];
+      const maxSlots = lane.currentLaw === 'strettoia' ? MAX_SLOTS_STRETTOIA : MAX_SLOTS_DEFAULT;
+      const canDropOnLane =
+        view.phase === 'schieramento' &&
+        isViewerTurn &&
+        this.selectedCardId !== null &&
+        !this.dualUseMode &&
+        myCards.length < maxSlots;
+
+      const laneEl = renderHorizontalLaneRow(
         {
           view,
-          selectedCardId: this.selectedCardId,
-          faceDownMode: this.faceDownMode,
-          dualUseMode: this.dualUseMode,
-          dualUseCardIds: this.dualUseCardIds,
+          lane,
+          viewerId: viewer.id,
+          canDropOnLane,
+          ...(revealBd !== undefined ? { revealBd } : {}),
           scambioMode: this.scambioMode,
           scambioOwn: this.scambioOwn,
           lanternaMode: this.lanternaMode,
-          isRevealing: this.isRevealing,
-          revealBreakdowns: this.revealBreakdowns,
-          revealStepIndex: this.revealStepIndex,
-          phaseSheetCollapsed: this.phaseSheetCollapsed,
-          guideMessage: this.computeGuideMessage(view),
         },
         {
           getCardNode: this.getCardNode,
-          onAttachCardInteractions: (btn, card, allowDrag) => {
-            attachCardGestures(btn, card, allowDrag, {
-              fxOverlay: this.fxOverlay,
-              getHoveredLane: this.getHoveredLane,
-              onDropOnLane: (cId, laneIdx) => this.attemptDeploy(cId, laneIdx),
-              onLongPressInspect: (c) => {
-                this.inspectorCard = c;
-                this.openOverlay('inspector');
-              },
-            });
+          onTapLane: (lIdx) => {
+            if (this.selectedCardId !== null) this.attemptDeploy(this.selectedCardId, lIdx);
           },
-          onOpenPause: () => {
-            this.confirmRestart = false;
-            this.openOverlay('pause');
+          onExpand4pLane: (lIdx) => {
+            this.inspectorLaneIdx = lIdx;
+            this.inspectorCustodeFocus = false;
+            this.openOverlay('inspector_lane');
           },
-          onReopenPhaseSheet: () => {
-            this.phaseSheetCollapsed = false;
-            this.render();
-          },
-          onSelectHandCard: (cardId) => {
-            soundSynth.playSelect();
-            haptics.tap();
-            if (this.dualUseMode) {
-              if (cardId === this.selectedCardId) return;
-              this.dualUseCardIds = this.dualUseCardIds.includes(cardId)
-                ? this.dualUseCardIds.filter((id) => id !== cardId)
-                : [...this.dualUseCardIds, cardId];
-              this.render();
-              return;
-            }
-            this.selectedCardId = this.selectedCardId === cardId ? null : cardId;
-            const c = view.viewerHand.find((h) => h.id === cardId);
-            if (c !== undefined && (c.kind === 'jolly_eco' || c.kind === 'jolly_ladro')) {
-              this.faceDownMode = false;
-            }
-            this.render();
-          },
-          onTapLane: (laneIndex) => {
-            if (this.selectedCardId === null) return;
-            this.attemptDeploy(this.selectedCardId, laneIndex);
-          },
-          onTapOwnCardInLane: (laneIndex, cardId) => {
+          onTapOwnCardInLane: (lIdx, cardId) => {
             if (!this.scambioMode) return;
-            this.scambioOwn = { laneIndex, cardId };
+            this.scambioOwn = { laneIndex: lIdx, cardId };
             this.render();
           },
-          onTapOpponentCardInLane: (laneIndex, targetPlayerId, slotIndex, cardId) => {
+          onTapOpponentCardInLane: (lIdx, targetPlayerId, slotIndex, cardId) => {
             if (this.lanternaMode) {
-              const actual = gs.lanes[laneIndex]?.slotsByPlayer[targetPlayerId]?.[slotIndex]?.card;
+              const actual = gs.lanes[lIdx]?.slotsByPlayer[targetPlayerId]?.[slotIndex]?.card;
               this.dispatchAction({
                 type: 'USE_LANTERNA',
-                playerId: viewerId,
-                laneIndex,
+                playerId: viewer.id,
+                laneIndex: lIdx,
                 targetPlayerId,
                 targetSlotIndex: slotIndex,
               });
-              if (actual !== undefined) {
-                this.showToast(`Lanterna: ${actual.value} ${actual.house ?? ''}`);
-              }
+              if (actual !== undefined) this.showToast(`Lanterna: ${actual.value} ${actual.house ?? ''}`);
               return;
             }
             if (this.scambioMode && this.scambioOwn !== null && cardId !== null) {
               this.dispatchAction({
                 type: 'USE_SCAMBIO',
-                playerId: viewerId,
-                laneIndex,
+                playerId: viewer.id,
+                laneIndex: lIdx,
                 ownCardId: this.scambioOwn.cardId,
                 targetPlayerId,
                 targetCardId: cardId,
               });
             }
           },
-          onToggleFaceDown: () => {
-            soundSynth.playTap();
-            this.faceDownMode = !this.faceDownMode;
-            this.render();
+          onLongPressExplainLane: (lIdx, isCustodeFocus) => {
+            this.inspectorLaneIdx = lIdx;
+            this.inspectorCustodeFocus = isCustodeFocus;
+            this.openOverlay('inspector_lane');
           },
-          onToggleDualUse: () => {
-            soundSynth.playTap();
-            this.dualUseMode = !this.dualUseMode;
-            this.scambioMode = false;
-            this.lanternaMode = false;
-            this.render();
-          },
-          onToggleScambio: () => {
-            soundSynth.playTap();
-            this.scambioMode = !this.scambioMode;
-            this.scambioOwn = null;
-            this.dualUseMode = false;
-            this.lanternaMode = false;
-            this.render();
-          },
-          onToggleLanterna: () => {
-            soundSynth.playTap();
-            this.lanternaMode = !this.lanternaMode;
-            this.dualUseMode = false;
-            this.scambioMode = false;
-            this.render();
-          },
-          onPrimaryAction: () => {},
-          onSecondaryAction: () => {
-            if (view.phase === 'schieramento') {
-              soundSynth.playTap();
-              this.dispatchAction({ type: 'PASS_SCHIERAMENTO', playerId: viewerId });
-            }
-          },
-          onSkipReveal: () => this.finishReveal(),
         },
       );
+      arena.append(laneEl);
+    }
+    shell.append(arena);
+
+    // Zone 3: Guide Strip (24px)
+    const guide = document.createElement('div');
+    guide.className = 'guide-strip';
+    const guideText = document.createElement('p');
+    guideText.className = 'guide-strip__text';
+    guideText.setAttribute('data-testid', 'guide-message');
+    guideText.textContent = this.computeGuideMessage(view);
+    guide.append(guideText);
+    shell.append(guide);
+
+    // Zone 4 & 5: Bottom Hand Fan (108px+) & Wallet/Actions Bar (56px)
+    const dock = document.createElement('section');
+    dock.className = 'hand-dock';
+    dock.setAttribute('data-testid', 'hand-dock');
+
+    const vh = typeof window !== 'undefined' ? window.innerHeight || 640 : 640;
+    const vw = typeof window !== 'undefined' ? window.innerWidth || 360 : 360;
+    const cardW = vh >= 880 ? 76 : vh >= 760 ? 72 : 64;
+    const cardH = vh >= 880 ? 108 : vh >= 760 ? 102 : 92;
+    const fanWidth = Math.min(480, vw) - 34;
+
+    const fan = renderHandFan({
+      cards: view.viewerHand,
+      selectedCardId: this.selectedCardId,
+      dualUseSelectedIds: this.dualUseCardIds,
+      dualUseMode: this.dualUseMode,
+      interactive: view.phase === 'schieramento' && isViewerTurn,
+      containerWidth: fanWidth,
+      cardW,
+      cardH,
+      callbacks: {
+        getCardNode: this.getCardNode,
+        onSelectCard: (cardId) => {
+          soundSynth.playSelect();
+          haptics.tap();
+          if (this.dualUseMode) {
+            if (cardId === this.selectedCardId) return;
+            this.dualUseCardIds = this.dualUseCardIds.includes(cardId)
+              ? this.dualUseCardIds.filter((x) => x !== cardId)
+              : [...this.dualUseCardIds, cardId];
+            this.render();
+            return;
+          }
+          const wasSelected = this.selectedCardId === cardId;
+          this.selectedCardId = wasSelected ? null : cardId;
+          const cardObj = view.viewerHand.find((h) => h.id === cardId);
+          if (cardObj !== undefined && (cardObj.kind === 'jolly_eco' || cardObj.kind === 'jolly_ladro')) {
+            this.faceDownMode = false;
+          }
+          this.render();
+          if (!wasSelected) {
+            playCardSelect(this.cardRegistry.get(cardId) ?? null);
+          }
+        },
+        onAttachGestures: (btn, card, allowDrag) => {
+          attachCardGestures(btn, card, allowDrag, {
+            getValidDropTarget: this.getValidDropTarget,
+            onDropOnLane: (cId, laneIdx) => this.attemptDeploy(cId, laneIdx),
+            onLongPressInspect: (c) => {
+              this.inspectorCard = c;
+              this.openOverlay('inspector_card');
+            },
+          });
+        },
+      },
+    });
+    dock.append(fan);
+
+    const footer = document.createElement('div');
+    footer.className = 'dock-footer';
+
+    const wallet = document.createElement('div');
+    wallet.className = 'dock-wallet tabular';
+    wallet.setAttribute('data-testid', 'player-wallet');
+
+    const vexBadge = document.createElement('span');
+    vexBadge.className = 'wallet-badge';
+    vexBadge.setAttribute('data-testid', 'player-vex');
+    vexBadge.setAttribute('aria-label', `${viewer.vex} fiche Vex`);
+    vexBadge.append(createPokerChipStack(viewer.vex, 28), document.createTextNode(String(viewer.vex)));
+
+    const sigBadge = document.createElement('span');
+    sigBadge.className = 'wallet-badge wallet-badge--score';
+    sigBadge.setAttribute('data-testid', 'player-sigilli');
+    sigBadge.setAttribute('aria-label', `${viewer.sigilli} Sigilli`);
+    sigBadge.append(createUiIconSvg('sigillo', 20), document.createTextNode(String(viewer.sigilli)));
+    wallet.append(vexBadge, sigBadge);
+
+    const actions = document.createElement('div');
+    actions.className = 'dock-actions';
+
+    if (this.isRevealing) {
+      const skipBtn = document.createElement('button');
+      skipBtn.type = 'button';
+      skipBtn.className = 'btn btn--primary';
+      skipBtn.setAttribute('data-testid', 'primary-cta-btn');
+      skipBtn.textContent = 'Avanti';
+      skipBtn.addEventListener('click', () => this.finishReveal());
+      actions.append(skipBtn);
+    } else if (view.phase === 'schieramento' && isViewerTurn) {
+      const selCard = view.viewerHand.find((c) => c.id === this.selectedCardId);
+      const needsDual = selCard !== undefined && getDeployCost(selCard) > viewer.vex;
+
+      if (needsDual || this.dualUseMode) {
+        const dualBtn = document.createElement('button');
+        dualBtn.type = 'button';
+        dualBtn.className = `btn${this.dualUseMode ? ' btn--primary' : ' btn--ghost'}`;
+        dualBtn.setAttribute('data-testid', 'toggle-dual-use-btn');
+        dualBtn.textContent =
+          this.dualUseCardIds.length > 0 ? `+${this.dualUseCardIds.length}V` : 'Scarta +1V';
+        dualBtn.addEventListener('click', () => {
+          soundSynth.playTap();
+          this.dualUseMode = !this.dualUseMode;
+          this.render();
+        });
+        actions.append(dualBtn);
+      } else {
+        const canFaceDown =
+          !viewer.usedFaceDownThisOra &&
+          (selCard === undefined || (selCard.kind !== 'jolly_eco' && selCard.kind !== 'jolly_ladro'));
+        const fdBtn = document.createElement('button');
+        fdBtn.type = 'button';
+        fdBtn.className = `btn${this.faceDownMode ? ' btn--primary' : ' btn--ghost'}`;
+        fdBtn.setAttribute('data-testid', 'toggle-facedown-btn');
+        fdBtn.disabled = !canFaceDown;
+        fdBtn.append(createUiIconSvg('eye', 18), document.createTextNode('Coperta'));
+        fdBtn.addEventListener('click', () => {
+          soundSynth.playTap();
+          this.faceDownMode = !this.faceDownMode;
+          this.render();
+        });
+        actions.append(fdBtn);
+      }
+
+      const passBtn = document.createElement('button');
+      passBtn.type = 'button';
+      passBtn.className = 'btn btn--ghost';
+      passBtn.setAttribute('data-testid', 'secondary-cta-btn');
+      passBtn.textContent = 'Passa';
+      passBtn.addEventListener('click', () => {
+        soundSynth.playTap();
+        this.dispatchAction({ type: 'PASS_SCHIERAMENTO', playerId: viewer.id });
+      });
+      actions.append(passBtn);
+    } else if (!isViewerTurn && view.phase !== 'game_over') {
+      const waitEl = document.createElement('span');
+      waitEl.className = 'pill';
+      waitEl.textContent = `Turno di ${activePlayer?.name ?? 'IA'}…`;
+      actions.append(waitEl);
+    }
+
+    footer.append(wallet, actions);
+    dock.append(footer);
+    shell.append(dock);
+
+    const nextIds = new Set(view.viewerHand.map((c) => c.id));
+    const newlyAddedHandEls = view.viewerHand
+      .filter((c) => !this.knownHandIds.has(c.id))
+      .map((c) => this.cardRegistry.get(c.id))
+      .filter((el): el is HTMLButtonElement => el !== undefined);
+    this.knownHandIds = nextIds;
+
+    return { board: shell, newlyAddedHandEls };
+  }
+
+  public render(): void {
+    const prevRects = captureRects(this.cardRegistry);
+    this.root.replaceChildren();
+
+    let newlyAddedHandEls: HTMLElement[] = [];
+    let currentView: PublicGameView | null = null;
+
+    if (this.screen === 'home' || this.gameState === null) {
+      const saved = loadSavedMatch();
+      this.root.append(
+        renderHomeScreen({
+          activeTab: this.homeTab,
+          hasSavedMatch: saved !== null,
+          savedSubtitle:
+            saved !== null
+              ? `Turno ${saved.gameState.ora}/${saved.gameState.totalOre}`
+              : null,
+          onContinue: () => {
+            const payload = loadSavedMatch();
+            if (payload !== null) {
+              this.gameState = payload.gameState;
+              this.lastRevealedHumanId = payload.lastRevealedHumanId;
+              this.lastSetup = payload.lastSetup;
+              this.screen = 'game';
+              this.overlay = 'none';
+              this.router.push('game');
+              this.syncSkyPhase(this.gameState);
+              this.render();
+              this.scheduleAiIfNeeded();
+            }
+          },
+          onOpenNewGame: () => this.openOverlay('new_game'),
+          onOpenTutorial: () => this.startPlayableTutorial(),
+          onOpenSettings: () => this.openOverlay('settings'),
+          onSelectTab: (tab) => {
+            soundSynth.playTap();
+            this.homeTab = tab;
+            this.render();
+          },
+        }),
+      );
+    } else {
+      const gs = this.gameState;
+      const viewerId = this.getViewerId(gs);
+      currentView = toPublicView(gs, viewerId);
+
+      const res = this.renderMatchBoard(gs, currentView);
+      newlyAddedHandEls = res.newlyAddedHandEls;
 
       if (this.isRevealing) {
         const vig = document.createElement('div');
-        vig.className = 'reveal-vignette reveal-vignette--active';
+        vig.className = 'reveal-vignette';
         this.root.append(vig);
       }
-      this.root.append(board);
-
-      // Track newly dealt hand cards for stagger entry
-      const nextIds = new Set(view.viewerHand.map((c) => c.id));
-      newlyAddedHandEls = view.viewerHand
-        .filter((c) => !this.knownHandIds.has(c.id))
-        .map((c) => this.cardRegistry.get(c.id))
-        .filter((el): el is HTMLButtonElement => el !== undefined);
-      this.knownHandIds = nextIds;
+      this.root.append(res.board);
 
       if (this.shouldShowCurtain(gs)) {
         const nextH = gs.players.find((p) => p.id === gs.activePlayerId);
@@ -1103,13 +1406,14 @@ export class MeridianaApp {
       } else if (gs.phase === 'game_over' && !this.isRevealing) {
         this.root.append(
           renderGameOverSheet(
-            view,
+            currentView,
             () => this.startNewMatch(this.lastSetup),
             () => {
               this.clearTimers();
               this.router.clearAllSilently();
               this.screen = 'home';
               this.overlay = 'none';
+              this.syncSkyPhase(null);
               this.render();
             },
           ),
@@ -1126,22 +1430,12 @@ export class MeridianaApp {
           this.isRevealing,
           this.tutorialPassedSchieramento,
         );
-        this.root.append(
-          renderSpotlightOverlay(tStep, () => {
-            if (tStep.id === 'done') {
-              this.exitTutorial();
-            } else {
-              this.exitTutorial();
-            }
-          }),
-        );
+        this.root.append(renderSpotlightOverlay(tStep, () => this.exitTutorial()));
       }
     }
 
-    const overlayEl = this.renderOverlay();
-    if (overlayEl !== null) {
-      this.root.append(overlayEl);
-    }
+    const overlayEl = this.renderOverlay(currentView);
+    if (overlayEl !== null) this.root.append(overlayEl);
 
     if (this.toastMessage !== null) {
       const toast = document.createElement('div');
@@ -1155,15 +1449,13 @@ export class MeridianaApp {
     if (this.updateReadyHandler !== null) {
       const banner = document.createElement('div');
       banner.className = 'micro-toast';
-      banner.style.pointerEvents = 'auto';
-      banner.style.bottom = '16px';
+      banner.style.bottom = 'var(--space-4)';
       banner.setAttribute('data-testid', 'update-banner');
       const txt = document.createElement('span');
       txt.textContent = 'Aggiornamento pronto ';
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'pill pill--accent';
-      btn.style.border = '0';
       btn.style.cursor = 'pointer';
       btn.textContent = 'Ricarica';
       btn.addEventListener('click', () => this.updateReadyHandler?.());
@@ -1171,10 +1463,9 @@ export class MeridianaApp {
       this.root.append(banner);
     }
 
-    // Persistent card FLIP & deal choreography
-    flipAnimateCards(this.cardRegistry, prevRects, 'soft');
+    animateFlip(this.cardRegistry, prevRects, 'soft');
     if (newlyAddedHandEls.length > 0) {
-      playDealStagger(newlyAddedHandEls);
+      playDealSequence(newlyAddedHandEls, document.querySelector<HTMLElement>('[data-testid="top-bar"]'));
     }
   }
 }

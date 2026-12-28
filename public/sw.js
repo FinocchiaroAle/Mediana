@@ -1,7 +1,9 @@
-const CACHE_NAME = 'meridiana-cache-v2';
+const CACHE_NAME = 'meridiana-cache-v3';
 const CORE_ASSETS = [
   './',
   './index.html',
+  './lab/',
+  './lab/index.html',
   './manifest.webmanifest',
   './favicon.ico',
   './fonts/outfit-latin.woff2',

@@ -1,57 +1,163 @@
 :root {
+  /* Typography — local Outfit + strict floor (>= 12px always, body >= 14px, scores >= 24px, titles 32-56px) */
   --font-sans: 'Outfit', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --text-xs: 12px;
+  --text-sm: 14px;
+  --text-md: 16px;
+  --text-lg: 20px;
+  --text-score: 24px;
+  --text-score-lg: 28px;
+  --text-title: 34px;
+  --text-hero: 44px;
+  --leading-tight: 1.05;
+  --leading-body: 1.35;
 
-  /* Nodoka-inspired tactile radius & elevation scale */
-  --radius-xs: 10px;
-  --radius-sm: 14px;
-  --radius-md: 18px;
-  --radius-lg: 24px;
-  --radius-xl: 30px;
+  /* 4px Spacing Grid (only source of spacing truth) */
+  --space-0: 0px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+
+  /* Single Radius Scale: cards 12px, solid pill buttons 999px, panels/sheets 24px */
+  --radius-card: 12px;
+  --radius-panel: 24px;
   --radius-pill: 999px;
+  --border-w: 1px;
+  --border-w-strong: 2px;
 
-  --shadow-soft: 0 8px 24px rgba(0, 0, 0, 0.28);
-  --shadow-card: 0 6px 16px rgba(0, 0, 0, 0.34);
-  --shadow-lift: 0 18px 36px rgba(0, 0, 0, 0.48);
+  /* Three-level Physical Depth: Table -> Lanes -> Cards */
+  --edge-top-light: inset 0 1px 0 rgba(245, 235, 223, 0.1);
+  --edge-recessed: inset 0 2px 6px rgba(0, 0, 0, 0.35);
+  --card-inner-frame: inset 0 0 0 1px rgba(23, 18, 16, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.34);
+  --shadow-l1: 0 2px 8px rgba(0, 0, 0, 0.26);
+  --shadow-l2: 0 8px 18px rgba(0, 0, 0, 0.36);
+  --shadow-lift: 0 16px 32px rgba(0, 0, 0, 0.56);
 
-  /* House card palette (solid fills, dark ink >= 7:1 contrast) */
+  /* Fixed 5-zone Viewport Budget (360x640 -> taller phones grow lanes & cards cleanly) */
+  --shell-max-w: 480px;
+  --topbar-h: 48px;
+  --lane-min-h: 118px;
+  --guide-h: 24px;
+  --hand-h: 108px;
+  --hand-lift-reserve: 16px;
+  --footer-h: 56px;
+  --touch-min: 48px;
+  --chip-size: 28px;
+  --chip-size-lg: 32px;
+  --card-hand-w: 64px;
+  --card-hand-h: 92px;
+  --card-lane-w: 40px;
+  --card-lane-h: 54px;
+  --card-draft-w: 72px;
+  --card-draft-h: 102px;
+
+  /* Motion Curves & Durations */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  --dur-press: 120ms;
+  --dur-fast: 180ms;
+  --dur-med: 300ms;
+  --dur-theme: 400ms;
+  --dur-slow: 420ms;
+
+  /* House Palettes (multi-tone bases + high-contrast ink >= 7:1) */
   --house-alba: #e58f8a;
+  --house-alba-hi: #f3b8b4;
+  --house-alba-lo: #bf6662;
+
   --house-zenit: #e3ae6f;
+  --house-zenit-hi: #f4d0a0;
+  --house-zenit-lo: #ba803d;
+
   --house-tramonto: #80bf9a;
+  --house-tramonto-hi: #a7dbbc;
+  --house-tramonto-lo: #51926c;
+
   --house-notte: #8fb0e0;
+  --house-notte-hi: #b6cef2;
+  --house-notte-lo: #5c7fb8;
+
   --house-jolly: #d5b4ef;
+  --house-jolly-hi: #eed7ff;
+  --house-jolly-lo: #8fb0e0;
+
+  --gold-hi: #f7e1a0;
+  --gold-mid: #d7a348;
+  --gold-lo: #98691e;
+
   --on-house: #171210;
 
-  /* Poker chip palette */
-  --chip-1: #d9534f;
-  --chip-5: #3b7ddd;
-  --chip-10: #3ba370;
+  /* Authentic Poker Chips */
+  --chip-1: #d94c47;
+  --chip-1-edge: #8a2723;
+  --chip-5: #3978d6;
+  --chip-5-edge: #204987;
+  --chip-10: #369e6b;
+  --chip-10-edge: #1d5f3e;
+  --chip-ink: #f5ebdf;
 
-  /* Shared semantic status */
+  /* Shared Semantic States */
   --danger: #e27874;
   --on-danger: #171210;
   --win: #80bf9a;
   --on-win: #171210;
-  --card-back: #261d18;
+  --card-back: #2c201a;
   --on-card-back: #e6cbb3;
+
+  /* Atmospheric Sky Stops across Turns */
+  --sky-alba: rgba(229, 143, 138, 0.14);
+  --sky-zenit: rgba(227, 174, 111, 0.15);
+  --sky-tramonto: rgba(128, 191, 154, 0.14);
+  --sky-notte: rgba(143, 176, 224, 0.16);
 }
 
-/* 1. Biscotto (Default — warm espresso matte) */
+/* Growth on taller viewports: lanes and cards expand, not dead space */
+@media (min-height: 760px) {
+  :root {
+    --hand-h: 120px;
+    --hand-lift-reserve: 18px;
+    --card-hand-w: 72px;
+    --card-hand-h: 102px;
+    --card-lane-w: 48px;
+    --card-lane-h: 65px;
+    --card-draft-w: 80px;
+    --card-draft-h: 114px;
+  }
+}
+
+@media (min-height: 880px) {
+  :root {
+    --hand-h: 128px;
+    --card-hand-w: 76px;
+    --card-hand-h: 108px;
+    --card-lane-w: 52px;
+    --card-lane-h: 70px;
+  }
+}
+
+/* 1. Biscotto (Default — warm espresso matte "La Meridiana") */
 :root,
 [data-theme='biscotto'] {
   --bg: #171210;
   --surface: #221a15;
   --surface-raised: #2c201a;
-  --surface-subtle: #1d1612;
+  --surface-subtle: #1b1411;
   --accent: #bb8e6f;
   --on-accent: #171210;
-  --accent-soft: rgba(187, 142, 111, 0.16);
+  --accent-soft: rgba(187, 142, 111, 0.18);
   --text: #f5ebdf;
   --text-muted: #b9a798;
-  --hairline: rgba(245, 235, 223, 0.08);
-  --backdrop: rgba(10, 7, 6, 0.72);
+  --border-subtle: rgba(245, 235, 223, 0.1);
+  --border-strong: rgba(245, 235, 223, 0.24);
+  --backdrop: rgba(10, 7, 6, 0.78);
 }
 
-/* 2. Grafite (Neutral slate obsidian matte) */
+/* 2. Grafite (Obsidian charcoal slate) */
 [data-theme='grafite'] {
   --bg: #111214;
   --surface: #1a1c1f;
@@ -62,13 +168,14 @@
   --accent-soft: rgba(216, 220, 227, 0.14);
   --text: #f3f5f8;
   --text-muted: #a6adb8;
-  --hairline: rgba(243, 245, 248, 0.08);
-  --backdrop: rgba(8, 9, 11, 0.74);
-  --card-back: #1f2227;
+  --border-subtle: rgba(243, 245, 248, 0.1);
+  --border-strong: rgba(243, 245, 248, 0.24);
+  --backdrop: rgba(8, 9, 11, 0.8);
+  --card-back: #24272c;
   --on-card-back: #d8dce3;
 }
 
-/* 3. Oceano (Deep midnight navy matte) */
+/* 3. Oceano (Deep midnight marine slate) */
 [data-theme='oceano'] {
   --bg: #0f1621;
   --surface: #162030;
@@ -76,12 +183,13 @@
   --surface-subtle: #121b29;
   --accent: #89b2de;
   --on-accent: #0f1621;
-  --accent-soft: rgba(137, 178, 222, 0.16);
+  --accent-soft: rgba(137, 178, 222, 0.18);
   --text: #edf4fc;
   --text-muted: #9eb4cc;
-  --hairline: rgba(237, 244, 252, 0.08);
-  --backdrop: rgba(6, 10, 17, 0.74);
-  --card-back: #182436;
+  --border-subtle: rgba(237, 244, 252, 0.1);
+  --border-strong: rgba(237, 244, 252, 0.24);
+  --backdrop: rgba(6, 10, 17, 0.8);
+  --card-back: #1e2c42;
   --on-card-back: #b8d3f0;
 }
 
@@ -93,11 +201,12 @@
   --surface-subtle: #121c18;
   --accent: #80c49e;
   --on-accent: #0f1714;
-  --accent-soft: rgba(128, 196, 158, 0.16);
+  --accent-soft: rgba(128, 196, 158, 0.18);
   --text: #ecf7f1;
   --text-muted: #9cb9aa;
-  --hairline: rgba(236, 247, 241, 0.08);
-  --backdrop: rgba(6, 12, 9, 0.74);
-  --card-back: #182821;
+  --border-subtle: rgba(236, 247, 241, 0.1);
+  --border-strong: rgba(236, 247, 241, 0.24);
+  --backdrop: rgba(6, 12, 9, 0.8);
+  --card-back: #1f3029;
   --on-card-back: #b6dfc8;
 }

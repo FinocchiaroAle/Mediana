@@ -1,7 +1,7 @@
 {
   "name": "Meridiana — Carte, Strategia e Scommesse",
   "short_name": "Meridiana",
-  "description": "Gioco di carte strategico e scommesse per 1–4 giocatori, giocabile offline.",
+  "description": "Gioco di carte strategico e scommesse su fasce temporali per 1–4 giocatori, giocabile offline.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
