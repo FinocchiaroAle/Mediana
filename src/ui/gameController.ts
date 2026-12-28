@@ -114,6 +114,18 @@ export class MeridianaApp {
   private applyTheme(theme: ThemeId): void {
     this.state.theme = theme;
     document.documentElement.setAttribute('data-theme', theme);
+    const metaThemeColor = document.querySelector('meta[name="theme-color"]');
+    if (metaThemeColor !== null) {
+      const themeColors: Readonly<Record<ThemeId, string>> = {
+        'pastello-alba': '#C86D51',
+        'sabbia-notturna': '#171513',
+        salvia: '#4D7C5F',
+        ardesia: '#121619',
+        indaco: '#5B5EA6',
+        mono: '#141414',
+      };
+      metaThemeColor.setAttribute('content', themeColors[theme]);
+    }
   }
 
   private clearTimers(): void {
