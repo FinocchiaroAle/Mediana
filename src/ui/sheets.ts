@@ -333,9 +333,9 @@ export function renderHomeScreen(cb: {
   bottomNav.setAttribute('aria-label', 'Menu principale');
   bottomNav.setAttribute('data-testid', 'home-bottom-nav');
 
-  const tabs: readonly { readonly id: HomeTab; readonly label: string; readonly icon: 'home' | 'user' | 'bot' }[] = [
+  const tabs: readonly { readonly id: HomeTab; readonly label: string; readonly icon: 'home' | 'user' | 'friends' }[] = [
     { id: 'home', label: 'Home', icon: 'home' },
-    { id: 'friends', label: 'Amici', icon: 'bot' },
+    { id: 'friends', label: 'Amici', icon: 'friends' },
     { id: 'profile', label: 'Profilo', icon: 'user' },
   ];
   for (const t of tabs) {
@@ -1230,27 +1230,11 @@ export function renderSettingsSheet(options: {
     wrap.append(accBtn);
   }
 
-  const stLbl = document.createElement('p');
-  stLbl.className = 'section-label';
-  stLbl.textContent = 'Statistiche locali';
-  const stGrid = document.createElement('div');
-  stGrid.className = 'stats-grid tabular';
-  (['solitaire', '2p', '3p', '4p'] as const).forEach((m) => {
-    const st = options.stats[m];
-    const box = document.createElement('div');
-    box.className = 'info-box';
-    const t = document.createElement('strong');
-    t.textContent = MODE_LABELS[m];
-    const s = document.createElement('span');
-    s.textContent = `${st.won}/${st.played} vinte · Top ${st.bestSigilli}`;
-    box.append(t, s);
-    stGrid.append(box);
-  });
   const verBox = document.createElement('p');
   verBox.className = 'sheet-subtitle tabular';
   verBox.style.textAlign = 'center';
   verBox.textContent = 'Meridiana · Versione 1.1.0';
-  wrap.append(stLbl, stGrid, verBox);
+  wrap.append(verBox);
 
   return buildBottomSheet({
     title: 'Impostazioni',

@@ -12,6 +12,7 @@ export type LeaderboardSort = 'wins' | 'level';
 
 export interface FriendsTabCallbacks {
   readonly account: AccountProfile | null;
+  readonly selfWins?: number;
   readonly snapshot: FriendSnapshot;
   readonly loading: boolean;
   readonly errorMessage: string | null;
@@ -37,7 +38,7 @@ export function renderFriendsTabBody(cb: FriendsTabCallbacks): HTMLElement {
     iconRow.style.display = 'flex';
     iconRow.style.alignItems = 'center';
     iconRow.style.gap = 'var(--space-2)';
-    iconRow.append(createUiIconSvg('bot', 22));
+    iconRow.append(createUiIconSvg('friends', 22));
     const st = document.createElement('strong');
     st.textContent = 'Gioca e confrontati con gli amici';
     iconRow.append(st);
@@ -255,17 +256,41 @@ export function renderFriendsTabBody(cb: FriendsTabCallbacks): HTMLElement {
 
     const lbList = document.createElement('ul');
     lbList.className = 'standings-list tabular';
-    const sorted = cb.snapshot.friends.slice().sort((a, b) =>
-      cb.sortBy === 'wins' ? b.matchesWon - a.matchesWon : b.level - a.level || b.xp - a.xp,
+    const entries: {
+      readonly label: string;
+      readonly wins: number;
+      readonly level: number;
+      readonly xp: number;
+      readonly isSelf: boolean;
+    }[] = [
+      {
+        label: `Tu (${cb.account.username})`,
+        wins: cb.selfWins ?? 0,
+        level: cb.account.level,
+        xp: cb.account.xp,
+        isSelf: true,
+      },
+      ...cb.snapshot.friends.map((f) => ({
+        label: f.username,
+        wins: f.matchesWon,
+        level: f.level,
+        xp: f.xp,
+        isSelf: false,
+      })),
+    ];
+    entries.sort((a, b) =>
+      cb.sortBy === 'wins'
+        ? b.wins - a.wins || b.level - a.level
+        : b.level - a.level || b.xp - a.xp,
     );
-    sorted.forEach((f, idx) => {
+    entries.forEach((entry, idx) => {
       const li = document.createElement('li');
-      li.className = `standing-row${idx === 0 ? ' standing-row--winner' : ''}`;
+      li.className = `standing-row${entry.isSelf ? ' standing-row--winner' : ''}`;
       const left = document.createElement('span');
-      left.textContent = `#${idx + 1} ${f.username}`;
+      left.textContent = `#${idx + 1} ${entry.label}`;
       const right = document.createElement('span');
       right.textContent =
-        cb.sortBy === 'wins' ? `${f.matchesWon} vittorie` : `Liv. ${f.level} (${f.xp} XP)`;
+        cb.sortBy === 'wins' ? `${entry.wins} vittorie` : `Liv. ${entry.level} (${entry.xp} XP)`;
       li.append(left, right);
       lbList.append(li);
     });
@@ -332,11 +357,13 @@ export function renderFriendDetailSheet(options: {
   for (const row of pairs) {
     const box = document.createElement('div');
     box.className = 'info-box';
-    const k = document.createElement('span');
+    const k = document.createElement('strong');
     k.textContent = row.k;
-    const v = document.createElement('strong');
-    v.textContent = `${options.selfName}: ${row.mine} · ${friend.username}: ${row.theirs}`;
-    box.append(k, v);
+    const vSelf = document.createElement('span');
+    vSelf.textContent = `${options.selfName}: ${row.mine}`;
+    const vFriend = document.createElement('span');
+    vFriend.textContent = `${friend.username}: ${row.theirs}`;
+    box.append(k, vSelf, vFriend);
     cmp.append(box);
   }
   wrap.append(cmp);

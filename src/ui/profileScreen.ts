@@ -7,6 +7,7 @@ import {
   type ProgressionProfile,
 } from '../progression/profileData.ts';
 import type { AllModeStats, SolitaireUnlocks } from '../storage/store.ts';
+import { createAchievementMedalSvg } from './achievementArt.ts';
 import {
   AVATAR_COLORS,
   AVATAR_SHAPES,
@@ -16,7 +17,7 @@ import {
   type AvatarConfig,
 } from './avatar.ts';
 import { HOUSE_LABELS, MODE_LABELS, RELIC_INFO } from './i18n.ts';
-import { createUiIconSvg } from './icons.ts';
+
 
 export interface ProfileScreenCallbacks {
   readonly account: AccountProfile | null;
@@ -243,7 +244,7 @@ export function renderProfileTabBody(cb: ProfileScreenCallbacks): HTMLElement {
     tile.setAttribute('data-testid', `ach-${def.id}`);
     const medal = document.createElement('span');
     medal.className = `ach-medal ach-medal--${def.badgeColor}`;
-    medal.append(createUiIconSvg(unlocked ? 'sigillo' : 'info', 18));
+    medal.append(createAchievementMedalSvg(def.id, 20));
     const txt = document.createElement('div');
     txt.className = 'ach-tile__copy';
     const tt = document.createElement('strong');

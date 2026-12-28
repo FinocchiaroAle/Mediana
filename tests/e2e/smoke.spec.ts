@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 test.describe('Meridiana V2 Smoke Checks', () => {
-  test('loads #app home shell with Biscotto theme and Outfit font without console or page errors', async ({
+  test('loads splash, welcome, and #app home shell with Biscotto theme and Outfit font without errors', async ({
     page,
   }) => {
     const errors: string[] = [];
@@ -11,6 +11,14 @@ test.describe('Meridiana V2 Smoke Checks', () => {
     });
 
     await page.goto('./', { waitUntil: 'domcontentloaded' });
+    const splash = page.getByTestId('splash-screen');
+    if (await splash.isVisible().catch(() => false)) {
+      await splash.click();
+    }
+
+    await expect(page.getByTestId('welcome-screen')).toBeVisible();
+    await page.getByTestId('welcome-guest-btn').click();
+
     await expect(page.locator('[data-testid="home-screen"]')).toBeVisible();
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'biscotto');
     await expect(page.locator('[data-testid="play-btn"]')).toBeVisible();

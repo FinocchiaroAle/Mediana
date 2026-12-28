@@ -376,6 +376,7 @@ export class MeridianaApp {
   }
 
   private openOverlay(kind: OverlayKind): void {
+    this.toastMessage = null;
     this.overlay = kind;
     this.router.push(kind === 'none' ? 'home' : kind === 'inspector_card' || kind === 'inspector_lane' ? 'inspector' : kind);
     this.render();
@@ -520,6 +521,7 @@ export class MeridianaApp {
     this.matchBetsWon = 0;
     this.matchAllInWin = false;
     this.lastGameOverRewards = null;
+    this.toastMessage = null;
     this.screen = 'game';
     this.overlay = 'none';
     this.router.push('game');
@@ -547,6 +549,7 @@ export class MeridianaApp {
     this.cardRegistry.clear();
     this.knownHandIds.clear();
     this.resetSelections();
+    this.toastMessage = null;
     this.tutorialActive = true;
     this.tutorialPassedSchieramento = false;
     this.gameState = createTutorialGameState();
@@ -1306,17 +1309,20 @@ export class MeridianaApp {
     const phasePill = document.createElement('span');
     phasePill.className = 'pill';
     phasePill.setAttribute('data-testid', 'phase-indicator');
-    phasePill.textContent = this.isRevealing
-      ? 'Rivelazione'
-      : view.phase === 'schieramento'
-        ? 'Schiera'
-        : view.phase === 'scommesse'
-          ? 'Scommesse'
-          : view.phase === 'draft'
-            ? 'Draft'
-            : view.phase === 'mercato_nero'
-              ? 'Mercato'
-              : 'Reliquia';
+    phasePill.textContent =
+      view.phase === 'game_over'
+        ? 'Finale'
+        : this.isRevealing
+          ? 'Rivelazione'
+          : view.phase === 'schieramento'
+            ? 'Schiera'
+            : view.phase === 'scommesse'
+              ? 'Scommesse'
+              : view.phase === 'draft'
+                ? 'Draft'
+                : view.phase === 'mercato_nero'
+                  ? 'Mercato'
+                  : 'Reliquia';
     turnRow.append(turnPill, phasePill);
 
     if (view.rules?.enableEvents) {
@@ -1718,6 +1724,7 @@ export class MeridianaApp {
           onOpenSettings: () => this.openOverlay('settings'),
           onSelectTab: (tab) => {
             soundSynth.playTap();
+            this.toastMessage = null;
             this.homeTab = tab;
             this.render();
             playScreenTransition(this.root.querySelector<HTMLElement>('.home-hero'));
@@ -1808,6 +1815,11 @@ export class MeridianaApp {
           renderFriendsBody: () =>
             renderFriendsTabBody({
               account: this.accountSession,
+              selfWins:
+                this.stats.solitaire.won +
+                this.stats['2p'].won +
+                this.stats['3p'].won +
+                this.stats['4p'].won,
               snapshot: this.friendSnapshot,
               loading: this.friendsLoading,
               errorMessage: this.friendsError,
@@ -1960,7 +1972,7 @@ export class MeridianaApp {
     }
 
     animateFlip(this.cardRegistry, prevRects, 'soft');
-    if (newlyAddedHandEls.length > 0) {
+    if (newlyAddedHandEls.length > 0 && !this.tutorialActive) {
       playDealSequence(newlyAddedHandEls, document.querySelector<HTMLElement>('[data-testid="top-bar"]'));
     }
   }
