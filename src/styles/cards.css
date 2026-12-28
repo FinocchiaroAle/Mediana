@@ -44,13 +44,13 @@
 .m-card--lane {
   width: var(--card-lane-w);
   height: var(--card-lane-h);
-  border-radius: var(--radius-card-sm);
-  padding: 2px;
+  border-radius: var(--radius-card);
+  padding: var(--space-1);
 }
 
 .m-card--lane::before {
   inset: 2px;
-  border-radius: calc(var(--radius-card-sm) - 2px);
+  border-radius: calc(var(--radius-card) - 2px);
 }
 
 .m-card--draft {

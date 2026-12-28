@@ -21,6 +21,9 @@ body {
   overflow: hidden;
   overscroll-behavior: none;
   -webkit-text-size-adjust: 100%;
+  transition:
+    background-color var(--dur-theme) var(--ease-out),
+    color var(--dur-theme) var(--ease-out);
 }
 
 html.is-lab-mode,
@@ -116,7 +119,7 @@ select:focus-visible {
   cursor: pointer;
   min-height: var(--touch-min);
   padding: var(--space-0) var(--space-4);
-  border-radius: var(--radius-control);
+  border-radius: var(--radius-pill);
   background: var(--surface-raised);
   color: var(--text);
   font-size: var(--text-sm);
@@ -129,7 +132,8 @@ select:focus-visible {
   box-shadow: var(--shadow-l1), var(--edge-top-light);
   transition:
     transform var(--dur-press) var(--ease-out),
-    background-color var(--dur-press) var(--ease-out),
+    background-color var(--dur-theme) var(--ease-out),
+    color var(--dur-theme) var(--ease-out),
     opacity var(--dur-press) var(--ease-out);
 }
 
