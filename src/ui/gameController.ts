@@ -1,3 +1,5 @@
+import { haptics } from '../audio/haptics.ts';
+import { soundSynth } from '../audio/synth.ts';
 import { chooseAiAction } from '../ai/index.ts';
 import { getDeployCost } from '../engine/constants.ts';
 import { canPlayerOpenLane, getHighestBet } from '../engine/betting.ts';
@@ -22,18 +24,23 @@ import {
   THEME_LABELS,
   type ThemeId,
 } from './i18n.ts';
+import { RevealSequencer, type RevealStage } from './revealSequencer.ts';
 import { renderSetupScreen, type SetupConfigSelection } from './setupScreen.ts';
 
 interface ControllerState {
   screen: 'setup' | 'game';
   gameState: GameState | null;
   theme: ThemeId;
+  soundEnabled: boolean;
+  hapticsEnabled: boolean;
+  reducedMotion: boolean;
   lastSetup: SetupConfigSelection;
   lastRevealedHumanId: number | null;
   isRevealing: boolean;
   revealBreakdowns: readonly LaneRevealBreakdown[];
   revealStepIndex: number;
-  revealTimerId: number | null;
+  revealStage: RevealStage;
+  revealSequencer: RevealSequencer | null;
   aiTimerId: number | null;
   activeOverlay: 'none' | 'rules' | 'settings';
   draftSelectedCardId: string | null;
@@ -69,6 +76,9 @@ export class MeridianaApp {
       screen: 'setup',
       gameState: null,
       theme: 'pastello-alba',
+      soundEnabled: true,
+      hapticsEnabled: true,
+      reducedMotion: false,
       lastSetup: {
         mode: '2p',
         duration: 'short',
@@ -81,7 +91,8 @@ export class MeridianaApp {
       isRevealing: false,
       revealBreakdowns: [],
       revealStepIndex: 0,
-      revealTimerId: null,
+      revealStage: 'flip',
+      revealSequencer: null,
       aiTimerId: null,
       activeOverlay: 'none',
       draftSelectedCardId: null,
@@ -129,14 +140,23 @@ export class MeridianaApp {
   }
 
   private clearTimers(): void {
-    if (this.state.revealTimerId !== null) {
-      window.clearTimeout(this.state.revealTimerId);
-      this.state.revealTimerId = null;
+    if (this.state.revealSequencer !== null) {
+      this.state.revealSequencer.skip();
+      this.state.revealSequencer = null;
     }
     if (this.state.aiTimerId !== null) {
       window.clearTimeout(this.state.aiTimerId);
       this.state.aiTimerId = null;
     }
+  }
+
+  private applyAudioAndMotionSettings(): void {
+    soundSynth.setEnabled(this.state.soundEnabled);
+    haptics.setEnabled(this.state.hapticsEnabled);
+    document.documentElement.setAttribute(
+      'data-reduced-motion',
+      this.state.reducedMotion ? 'true' : 'false',
+    );
   }
 
   private resetTransientSelections(): void {
@@ -216,6 +236,17 @@ export class MeridianaApp {
     this.state.gameState = res.state;
     this.resetTransientSelections();
 
+    if (action.type === 'DEPLOY_CARD' || action.type === 'DRAFT_PICK') {
+      soundSynth.playDeploy();
+      haptics.tap();
+    } else if (action.type === 'BET_OPEN' || action.type === 'BET_CALL' || action.type === 'BET_RAISE') {
+      soundSynth.playChip();
+      haptics.confirm();
+    } else if (action.type === 'BET_FOLD') {
+      soundSynth.playFold();
+      haptics.tap();
+    }
+
     const revealed = res.events
       .filter((e): e is Extract<DomainEvent, { type: 'LANE_REVEALED' }> => e.type === 'LANE_REVEALED')
       .map((e) => e.breakdown);
@@ -233,39 +264,41 @@ export class MeridianaApp {
     this.state.isRevealing = true;
     this.state.revealBreakdowns = breakdowns;
     this.state.revealStepIndex = 0;
-    this.render();
+    this.state.revealStage = 'flip';
 
-    const advance = (): void => {
-      if (!this.state.isRevealing) {
-        return;
-      }
-      if (this.state.revealStepIndex + 1 < this.state.revealBreakdowns.length) {
-        this.state.revealStepIndex += 1;
+    const seq = new RevealSequencer(breakdowns, this.state.reducedMotion, {
+      onUpdate: (prog) => {
+        this.state.revealStepIndex = prog.laneStepIndex;
+        this.state.revealStage = prog.stage;
         this.render();
-        this.state.revealTimerId = window.setTimeout(advance, 450);
-      } else {
-        this.state.revealTimerId = window.setTimeout(() => {
-          this.finishRevealSequence();
-        }, 400);
-      }
-    };
-
-    this.state.revealTimerId = window.setTimeout(advance, 450);
+      },
+      onComplete: () => {
+        this.state.revealSequencer = null;
+        this.state.isRevealing = false;
+        this.state.revealBreakdowns = [];
+        this.state.revealStepIndex = 0;
+        this.render();
+        this.scheduleAiIfNeeded();
+      },
+    });
+    this.state.revealSequencer = seq;
+    this.render();
+    seq.start();
   }
 
   private finishRevealSequence(): void {
     if (!this.state.isRevealing) {
       return;
     }
-    if (this.state.revealTimerId !== null) {
-      window.clearTimeout(this.state.revealTimerId);
-      this.state.revealTimerId = null;
+    if (this.state.revealSequencer !== null) {
+      this.state.revealSequencer.skip();
+    } else {
+      this.state.isRevealing = false;
+      this.state.revealBreakdowns = [];
+      this.state.revealStepIndex = 0;
+      this.render();
+      this.scheduleAiIfNeeded();
     }
-    this.state.isRevealing = false;
-    this.state.revealBreakdowns = [];
-    this.state.revealStepIndex = 0;
-    this.render();
-    this.scheduleAiIfNeeded();
   }
 
   private scheduleAiIfNeeded(): void {
@@ -398,6 +431,54 @@ export class MeridianaApp {
       }
 
       container.append(themeTitle, themeGrid);
+
+      const prefsTitle = document.createElement('h3');
+      prefsTitle.textContent = 'Audio, vibrazione e movimento';
+      const prefsRow = document.createElement('div');
+      prefsRow.className = 'dock-tools';
+
+      const soundToggle = document.createElement('button');
+      soundToggle.type = 'button';
+      soundToggle.className = `pill-btn${this.state.soundEnabled ? ' pill-btn--active' : ''}`;
+      soundToggle.setAttribute('data-testid', 'toggle-sound');
+      soundToggle.setAttribute('aria-pressed', String(this.state.soundEnabled));
+      soundToggle.textContent = `Effetti audio: ${this.state.soundEnabled ? 'Attivi' : 'Disattivati'}`;
+      soundToggle.addEventListener('click', () => {
+        this.state.soundEnabled = !this.state.soundEnabled;
+        this.applyAudioAndMotionSettings();
+        if (this.state.soundEnabled) {
+          soundSynth.playSelect();
+        }
+        this.render();
+      });
+
+      const hapticsToggle = document.createElement('button');
+      hapticsToggle.type = 'button';
+      hapticsToggle.className = `pill-btn${this.state.hapticsEnabled ? ' pill-btn--active' : ''}`;
+      hapticsToggle.setAttribute('data-testid', 'toggle-haptics');
+      hapticsToggle.setAttribute('aria-pressed', String(this.state.hapticsEnabled));
+      hapticsToggle.textContent = `Vibrazione: ${this.state.hapticsEnabled ? 'Attiva' : 'Disattivata'}`;
+      hapticsToggle.addEventListener('click', () => {
+        this.state.hapticsEnabled = !this.state.hapticsEnabled;
+        this.applyAudioAndMotionSettings();
+        haptics.tap();
+        this.render();
+      });
+
+      const motionToggle = document.createElement('button');
+      motionToggle.type = 'button';
+      motionToggle.className = `pill-btn${this.state.reducedMotion ? ' pill-btn--active' : ''}`;
+      motionToggle.setAttribute('data-testid', 'toggle-reduced-motion');
+      motionToggle.setAttribute('aria-pressed', String(this.state.reducedMotion));
+      motionToggle.textContent = `Riduci animazioni: ${this.state.reducedMotion ? 'Sì' : 'No'}`;
+      motionToggle.addEventListener('click', () => {
+        this.state.reducedMotion = !this.state.reducedMotion;
+        this.applyAudioAndMotionSettings();
+        this.render();
+      });
+
+      prefsRow.append(soundToggle, hapticsToggle, motionToggle);
+      container.append(prefsTitle, prefsRow);
 
       if (this.state.screen === 'game') {
         const exitBtn = document.createElement('button');
@@ -954,6 +1035,8 @@ export class MeridianaApp {
           this.render();
         },
         onSelectHandCard: (cardId) => {
+          soundSynth.playSelect();
+          haptics.tap();
           if (this.state.dualUseMode) {
             if (cardId === this.state.selectedCardId) {
               return;

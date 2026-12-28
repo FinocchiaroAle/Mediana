@@ -1,0 +1,137 @@
+/* 60fps Motion System (transform and opacity only, M3 emphasized easing) */
+
+:root {
+  --ease-emphasized: cubic-bezier(0.2, 0, 0, 1);
+  --dur-micro: 160ms;
+  --dur-sheet: 260ms;
+  --dur-flip: 420ms;
+  --dur-combo: 180ms;
+}
+
+.btn,
+.pill-btn,
+.icon-btn,
+.m-card,
+.lane-slot--targetable {
+  transition:
+    transform var(--dur-micro) var(--ease-emphasized),
+    opacity var(--dur-micro) var(--ease-emphasized);
+}
+
+.btn:active:not(:disabled),
+.pill-btn:active:not(:disabled),
+.icon-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.bottom-sheet {
+  animation: sheet-enter var(--dur-sheet) var(--ease-emphasized) both;
+}
+
+.sheet-backdrop {
+  animation: backdrop-fade var(--dur-sheet) var(--ease-emphasized) both;
+}
+
+.m-card--flipping {
+  animation: card-flip var(--dur-flip) var(--ease-emphasized) both;
+}
+
+.lane-reveal-banner {
+  animation: combo-crescendo var(--dur-combo) var(--ease-emphasized) both;
+}
+
+.lane-pot-chip--dropped {
+  animation: chip-drop 260ms var(--ease-emphasized) both;
+}
+
+@keyframes sheet-enter {
+  from {
+    opacity: 0;
+    transform: translateY(28px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes backdrop-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes card-flip {
+  0% {
+    transform: scaleX(1);
+    opacity: 0.85;
+  }
+  50% {
+    transform: scaleX(0.06);
+    opacity: 0.95;
+  }
+  100% {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+}
+
+@keyframes combo-crescendo {
+  from {
+    opacity: 0;
+    transform: scale(0.94) translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes chip-drop {
+  0% {
+    opacity: 0;
+    transform: translateY(-10px) scale(0.82);
+  }
+  65% {
+    opacity: 1;
+    transform: translateY(2px) scale(1.06);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-micro: 0ms;
+    --dur-sheet: 0ms;
+    --dur-flip: 0ms;
+    --dur-combo: 0ms;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+:root[data-reduced-motion='true'] {
+  --dur-micro: 0ms;
+  --dur-sheet: 0ms;
+  --dur-flip: 0ms;
+  --dur-combo: 0ms;
+}
+
+:root[data-reduced-motion='true'] *,
+:root[data-reduced-motion='true'] *::before,
+:root[data-reduced-motion='true'] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+}

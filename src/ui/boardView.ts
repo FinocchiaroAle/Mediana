@@ -22,6 +22,7 @@ export interface BoardUiState {
   readonly isRevealing: boolean;
   readonly revealBreakdowns: readonly LaneRevealBreakdown[];
   readonly revealStepIndex: number;
+  readonly revealStage?: 'flip' | 'suspense' | 'combo' | 'verdict';
   readonly showPrivacyCurtain: boolean;
   readonly nextHumanName: string | null;
   readonly selectedCardId: string | null;
@@ -225,10 +226,10 @@ export function renderBoardView(ui: BoardUiState, cb: BoardCallbacks): HTMLEleme
       badgesWrap.append(radBadge);
     }
 
-    const potEl = document.createElement('span');
-    potEl.className = 'lane-pot-chip';
-    potEl.setAttribute('data-testid', `lane-pot-${lane.index}`);
     const potAmt = formatPotTotal(lane);
+    const potEl = document.createElement('span');
+    potEl.className = potAmt > 0 ? 'lane-pot-chip lane-pot-chip--dropped' : 'lane-pot-chip';
+    potEl.setAttribute('data-testid', `lane-pot-${lane.index}`);
     potEl.append(createVexChipSvg(potAmt >= 10 ? 10 : potAmt >= 5 ? 5 : 1, 14));
     const potTxt = document.createElement('span');
     potTxt.textContent = `${potAmt} Vex`;
