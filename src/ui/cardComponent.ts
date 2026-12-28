@@ -1,9 +1,9 @@
 import { getDeployCost } from '../engine/constants.ts';
 import type { Card } from '../engine/types.ts';
 import { motionEngine } from '../motion/motionEngine.ts';
-import { createCardCenterArtSvg, createSundialBackSvg } from './cardArt.ts';
-import { HOUSE_LABELS, HOUSE_POWERS, describeCardItalian } from './i18n.ts';
-import { createHouseGlyphSvg } from './icons.ts';
+import { spring } from '../motion/spring.ts';
+import { artForCard, createSundialBackSvg } from './cardArt.ts';
+import { HOUSE_LABELS, describeCardItalian } from './i18n.ts';
 
 export type CardVisualSize = 'hand' | 'lane' | 'draft' | 'inspect';
 
@@ -18,6 +18,65 @@ export interface CardElementOptions {
   readonly testId?: string;
   readonly showFaceDownBadge?: boolean;
 }
+
+interface CardMotionState {
+  lift: number;
+  rx: number;
+  ry: number;
+  selected: boolean;
+  tiltEnabled: boolean;
+  cancelSpring: (() => void) | null;
+}
+
+const cardStateMap = new WeakMap<HTMLButtonElement, CardMotionState>();
+
+function drawCardTransform(btn: HTMLButtonElement, st: CardMotionState): void {
+  if (btn.classList.contains('m-card--dragging')) return;
+  if (st.lift === 0 && st.rx === 0 && st.ry === 0) {
+    btn.style.transform = '';
+    return;
+  }
+  btn.style.transform = `translateY(${(-16 * st.lift).toFixed(2)}px) scale(${(1 + 0.08 * st.lift).toFixed(4)}) rotateX(${st.rx.toFixed(2)}deg) rotateY(${st.ry.toFixed(2)}deg)`;
+}
+
+function bindCardTilt(btn: HTMLButtonElement): CardMotionState {
+  let st = cardStateMap.get(btn);
+  if (st !== undefined) return st;
+
+  st = {
+    lift: 0,
+    rx: 0,
+    ry: 0,
+    selected: false,
+    tiltEnabled: false,
+    cancelSpring: null,
+  };
+  cardStateMap.set(btn, st);
+
+  btn.addEventListener('pointermove', (e: PointerEvent) => {
+    const cur = cardStateMap.get(btn);
+    if (cur === undefined || !cur.tiltEnabled || btn.disabled || btn.classList.contains('m-card--dragging')) {
+      return;
+    }
+    const r = btn.getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0) return;
+    cur.ry = ((e.clientX - r.left) / r.width - 0.5) * 24;
+    cur.rx = -((e.clientY - r.top) / r.height - 0.5) * 24;
+    drawCardTransform(btn, cur);
+  });
+
+  btn.addEventListener('pointerleave', () => {
+    const cur = cardStateMap.get(btn);
+    if (cur === undefined) return;
+    cur.rx = 0;
+    cur.ry = 0;
+    drawCardTransform(btn, cur);
+  });
+
+  return st;
+}
+
+let artUidCounter = 0;
 
 export function createCardElement(options: CardElementOptions): HTMLButtonElement {
   const btn = document.createElement('button');
@@ -39,9 +98,14 @@ export function updateCardElement(btn: HTMLButtonElement, options: CardElementOp
     showFaceDownBadge = false,
   } = options;
 
-  btn.className = `m-card m-card--${size}`;
+  const st = bindCardTilt(btn);
+  const wasSelected = st.selected;
+  st.selected = selected;
+  st.tiltEnabled = interactive && card !== null && size !== 'lane';
+
+  btn.className = `card m-card m-card--${size}`;
   motionEngine.cancelElement(btn);
-  btn.style.transform = '';
+  btn.style.visibility = 'visible';
   btn.style.opacity = '';
   if (selected) btn.classList.add('m-card--selected');
   if (dualUseSelected) btn.classList.add('m-card--dual-use');
@@ -63,13 +127,55 @@ export function updateCardElement(btn: HTMLButtonElement, options: CardElementOp
     btn.removeAttribute('data-card-id');
   }
 
+  // Prototype spring lift on selection toggle (k=300, d=15 on select; drop back with k=190, d=17)
+  if (size === 'hand' || size === 'draft') {
+    if (selected && !wasSelected) {
+      st.cancelSpring?.();
+      st.cancelSpring = spring(
+        (p) => {
+          st.lift = p;
+          drawCardTransform(btn, st);
+        },
+        st.lift,
+        1,
+        300,
+        15,
+      );
+    } else if (!selected && wasSelected) {
+      st.cancelSpring?.();
+      st.cancelSpring = spring(
+        (p) => {
+          st.lift = p;
+          drawCardTransform(btn, st);
+        },
+        st.lift,
+        0,
+        190,
+        17,
+      );
+    } else {
+      st.lift = selected ? 1 : 0;
+      drawCardTransform(btn, st);
+    }
+  } else {
+    st.cancelSpring?.();
+    st.cancelSpring = null;
+    st.lift = 0;
+    st.rx = 0;
+    st.ry = 0;
+    btn.style.transform = '';
+  }
+
   btn.replaceChildren();
 
   if (card === null) {
     btn.classList.add('m-card--back');
     btn.setAttribute('data-face-down', 'true');
     btn.setAttribute('aria-label', 'Carta coperta');
-    btn.append(createSundialBackSvg());
+    const face = document.createElement('div');
+    face.className = 'face face--back';
+    face.append(createSundialBackSvg());
+    btn.append(face);
     return;
   }
 
@@ -95,29 +201,31 @@ export function updateCardElement(btn: HTMLButtonElement, options: CardElementOp
 
   btn.setAttribute('aria-label', describeCardItalian(card, faceDown));
 
-  // Top-left corner stack: huge numeral (>= 30% card height) + uniform house glyph directly beneath
-  const corner = document.createElement('span');
-  corner.className = 'm-card__corner';
+  // Prototype DOM: .face (full-bleed SVG art + shine sweep) + <b> value + <small> house name
+  const face = document.createElement('div');
+  face.className = 'face';
+  const uid = `${card.id}_${++artUidCounter}`;
+  face.innerHTML = artForCard(card, uid);
+  btn.append(face);
 
-  const valEl = document.createElement('span');
-  valEl.className = 'm-card__val tabular';
+  const valEl = document.createElement('b');
+  valEl.className = 'tabular';
   valEl.textContent =
     card.kind === 'jolly_eco' ? 'E' : card.kind === 'jolly_ladro' ? 'L' : String(card.value);
-  corner.append(valEl);
+  btn.append(valEl);
 
-  const glyphKind =
-    card.kind === 'jolly_eco' || card.kind === 'jolly_ladro' ? card.kind : card.house;
-  if (glyphKind !== null) {
-    const glyphSize = size === 'lane' ? 12 : size === 'inspect' ? 18 : 14;
-    const glyphEl = document.createElement('span');
-    glyphEl.className = 'm-card__glyph';
-    glyphEl.append(createHouseGlyphSvg(glyphKind, glyphSize));
-    corner.append(glyphEl);
-  }
+  const labelEl = document.createElement('small');
+  labelEl.textContent =
+    card.kind === 'jolly_eco'
+      ? 'Jolly Eco'
+      : card.kind === 'jolly_ladro'
+        ? 'Jolly Ladro'
+        : card.house !== null
+          ? HOUSE_LABELS[card.house]
+          : '';
+  btn.append(labelEl);
 
-  btn.append(corner);
-
-  // Top-right cost token (distinct circular badge, shown only when deploy cost > 0)
+  // Top-right cost pill shown only when deploy cost > 0
   const deployCost = getDeployCost(card);
   if (deployCost > 0) {
     const costEl = document.createElement('span');
@@ -125,25 +233,6 @@ export function updateCardElement(btn: HTMLButtonElement, options: CardElementOp
     costEl.textContent = String(deployCost);
     costEl.setAttribute('aria-label', `Costo ${deployCost} Vex`);
     btn.append(costEl);
-  }
-
-  // Center progressive geometric illustration
-  const artWrap = document.createElement('span');
-  artWrap.className = 'm-card__art';
-  artWrap.append(createCardCenterArtSvg(card));
-  btn.append(artWrap);
-
-  // High-contrast label only on Jolly, Draft, or Inspect cards (never cramped/clipped at bottom of lane/hand cards)
-  if (card.kind === 'jolly_eco' || card.kind === 'jolly_ladro') {
-    const tag = document.createElement('span');
-    tag.className = 'm-card__tag';
-    tag.textContent = card.kind === 'jolly_eco' ? 'ECO' : 'LADRO';
-    btn.append(tag);
-  } else if ((size === 'draft' || size === 'inspect') && card.house !== null) {
-    const tag = document.createElement('span');
-    tag.className = 'm-card__tag';
-    tag.textContent = size === 'inspect' ? `${HOUSE_LABELS[card.house]} · ${HOUSE_POWERS[card.house].short}` : HOUSE_LABELS[card.house];
-    btn.append(tag);
   }
 
   if (faceDown && showFaceDownBadge) {
