@@ -1,4 +1,4 @@
-// Pure Web Audio API synthesized game-feel SFX (zero external audio files).
+// Pure Web Audio API synthesized game-feel SFX with natural pitch micro-variations.
 
 class SoundSynth {
   private ctx: AudioContext | null = null;
@@ -10,6 +10,10 @@ class SoundSynth {
 
   public isEnabled(): boolean {
     return this.enabled;
+  }
+
+  private jitter(spread = 0.04): number {
+    return 1 + (Math.random() * 2 - 1) * spread;
   }
 
   private getContext(): AudioContext | null {
@@ -47,9 +51,9 @@ class SoundSynth {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
       osc.type = type;
-      osc.frequency.setValueAtTime(freqStart, start);
+      osc.frequency.setValueAtTime(Math.max(40, freqStart), start);
       if (freqEnd !== freqStart) {
-        osc.frequency.exponentialRampToValueAtTime(freqEnd, start + durationSec);
+        osc.frequency.exponentialRampToValueAtTime(Math.max(40, freqEnd), start + durationSec);
       }
       gain.gain.setValueAtTime(gainVal, start);
       gain.gain.exponentialRampToValueAtTime(0.001, start + durationSec);
@@ -62,19 +66,23 @@ class SoundSynth {
   }
 
   public playTap(): void {
-    this.tone(440, 520, 0.035, 'triangle', 0.045);
+    const j = this.jitter(0.04);
+    this.tone(430 * j, 510 * j, 0.032, 'triangle', 0.04);
   }
 
   public playSelect(): void {
-    this.tone(540, 720, 0.05, 'triangle', 0.055);
+    const j = this.jitter(0.035);
+    this.tone(520 * j, 710 * j, 0.055, 'triangle', 0.05);
   }
 
   public playCardLift(): void {
-    this.tone(360, 490, 0.06, 'sine', 0.045);
+    const j = this.jitter(0.04);
+    this.tone(350 * j, 490 * j, 0.055, 'sine', 0.045);
   }
 
   public playCardSlam(): void {
-    this.tone(175, 78, 0.09, 'triangle', 0.09);
+    const j = this.jitter(0.05);
+    this.tone(175 * j, 76 * j, 0.095, 'triangle', 0.085);
     this.playDeploy();
   }
 
@@ -93,9 +101,9 @@ class SoundSynth {
       src.buffer = buf;
       const filter = ctx.createBiquadFilter();
       filter.type = 'bandpass';
-      filter.frequency.setValueAtTime(1450, now);
+      filter.frequency.setValueAtTime(1450 * this.jitter(0.08), now);
       const gain = ctx.createGain();
-      gain.gain.setValueAtTime(0.08, now);
+      gain.gain.setValueAtTime(0.075, now);
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.085);
       src.connect(filter).connect(gain).connect(ctx.destination);
       src.start(now);
@@ -105,18 +113,22 @@ class SoundSynth {
   }
 
   public playFlip(): void {
-    this.tone(380, 760, 0.08, 'sine', 0.055);
+    const j = this.jitter(0.05);
+    this.tone(380 * j, 780 * j, 0.08, 'sine', 0.055);
   }
 
-  public playChip(): void {
-    this.tone(1320, 1780, 0.08, 'sine', 0.065);
-    this.tone(1980, 2240, 0.06, 'triangle', 0.04, 0.025);
+  public playChip(index = 0): void {
+    const stepShift = 1 + Math.min(4, index) * 0.055;
+    const j = this.jitter(0.03) * stepShift;
+    this.tone(1280 * j, 1740 * j, 0.075, 'sine', 0.06);
+    this.tone(1940 * j, 2260 * j, 0.055, 'triangle', 0.038, 0.022);
   }
 
   public playCombo(step = 0): void {
     const notes = [440, 554.37, 659.25, 880, 1046.5];
-    const f = notes[Math.min(step, notes.length - 1)] ?? 659.25;
-    this.tone(f, f * 1.04, 0.16, 'triangle', 0.075);
+    const f = (notes[Math.min(step, notes.length - 1)] ?? 659.25) * this.jitter(0.015);
+    this.tone(f, f * 1.03, 0.16, 'triangle', 0.07);
+    this.tone(f * 1.5, f * 1.5, 0.14, 'sine', 0.04, 0.04);
   }
 
   public playSigillo(): void {
@@ -129,6 +141,11 @@ class SoundSynth {
     chord.forEach((f, idx) => this.tone(f, f, 0.22, 'sine', 0.055, idx * 0.05));
   }
 
+  public playDefeat(): void {
+    this.tone(330, 247, 0.18, 'sine', 0.05, 0);
+    this.tone(247, 196, 0.22, 'triangle', 0.045, 0.08);
+  }
+
   public playFanfare(): void {
     const notes = [523.25, 659.25, 783.99, 1046.5];
     notes.forEach((f, idx) => this.tone(f, f, 0.26, 'triangle', 0.06, idx * 0.065));
@@ -139,7 +156,7 @@ class SoundSynth {
   }
 
   public playError(): void {
-    this.tone(210, 155, 0.11, 'sawtooth', 0.035);
+    this.tone(210, 155, 0.11, 'sawtooth', 0.032);
   }
 }
 
