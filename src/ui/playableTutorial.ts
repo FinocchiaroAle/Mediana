@@ -1,13 +1,23 @@
 import { createInitialGame } from '../engine/index.ts';
 import type { Card, GameState } from '../engine/types.ts';
 
-export type TutorialStepId = 'select' | 'deploy1' | 'select2' | 'combo' | 'bet' | 'reveal' | 'done';
+export type TutorialStepId =
+  | 'select'
+  | 'deploy1'
+  | 'select2'
+  | 'combo'
+  | 'pass_to_bet'
+  | 'bet'
+  | 'reveal'
+  | 'done';
 
 export interface TutorialStepSpec {
   readonly id: TutorialStepId;
   readonly label: string;
   readonly hint: string; // Strictly <= 12 words
   readonly targetSelector: string;
+  readonly expectedCardId?: string;
+  readonly expectedLaneIndex?: number;
 }
 
 export const TUTORIAL_CARDS: readonly Card[] = [
@@ -19,45 +29,55 @@ export const TUTORIAL_CARDS: readonly Card[] = [
 const TUTORIAL_STEPS: Readonly<Record<TutorialStepId, TutorialStepSpec>> = {
   select: {
     id: 'select',
-    label: 'Passo 1 di 5',
+    label: 'Passo 1 di 6',
     hint: 'Tocca il 2 Alba nella tua mano.',
     targetSelector: '[data-testid="hand-card-tut-alba-2a"]',
+    expectedCardId: 'tut-alba-2a',
   },
   deploy1: {
     id: 'deploy1',
-    label: 'Passo 2 di 5',
+    label: 'Passo 2 di 6',
     hint: 'Tocca o trascina sulla Fascia 1.',
     targetSelector: '[data-testid="lane-0"]',
+    expectedLaneIndex: 0,
   },
   select2: {
     id: 'select2',
-    label: 'Passo 3 di 5',
+    label: 'Passo 3 di 6',
     hint: 'Seleziona il secondo 2 Alba per la Coppia.',
     targetSelector: '[data-testid="hand-card-tut-alba-2b"]',
+    expectedCardId: 'tut-alba-2b',
   },
   combo: {
     id: 'combo',
-    label: 'Passo 3 di 5',
-    hint: 'Posalo in Fascia 1 per attivare Coppia +4.',
+    label: 'Passo 3 di 6',
+    hint: 'Posalo in Fascia 1 per fare Coppia +4.',
     targetSelector: '[data-testid="lane-0"]',
+    expectedLaneIndex: 0,
+  },
+  pass_to_bet: {
+    id: 'pass_to_bet',
+    label: 'Passo 4 di 6',
+    hint: 'Premi Passa per aprire le Scommesse.',
+    targetSelector: '[data-testid="secondary-cta-btn"]',
   },
   bet: {
     id: 'bet',
-    label: 'Passo 4 di 5',
+    label: 'Passo 5 di 6',
     hint: 'Scegli fascia e fiche, poi premi Punta.',
     targetSelector: '[data-testid="bottom-sheet"] [data-testid="primary-cta-btn"]',
   },
   reveal: {
     id: 'reveal',
-    label: 'Passo 5 di 5',
+    label: 'Passo 6 di 6',
     hint: 'Tocca la plancia per completare la Rivelazione.',
     targetSelector: '[data-testid="board-arena"]',
   },
   done: {
     id: 'done',
     label: 'Completato',
-    hint: 'Perfetto! Sei pronto a giocare una partita reale.',
-    targetSelector: '[data-testid="hand-dock"]',
+    hint: 'Perfetto! Hai vinto la tua prima fascia.',
+    targetSelector: '[data-testid="gameover-sheet"], [data-testid="hand-dock"]',
   },
 };
 
@@ -87,7 +107,7 @@ export function createTutorialGameState(): GameState {
       : {
           ...p,
           vex: 6,
-          hand: [{ id: 'tut-opp-3', kind: 'standard' as const, house: 'notte' as const, value: 3, marketCost: 0 }],
+          hand: [{ id: 'tut-opp-1', kind: 'standard' as const, house: 'notte' as const, value: 1, marketCost: 0 }],
         },
   );
 
@@ -130,10 +150,10 @@ export function resolveTutorialStep(
   hasPassedSchieramento: boolean,
 ): TutorialStepSpec {
   if (isRevealing) return TUTORIAL_STEPS.reveal;
-  if (gs.phase === 'scommesse') return TUTORIAL_STEPS.bet;
-  if (gs.ora > 1 || gs.phase === 'game_over' || (hasPassedSchieramento && gs.phase !== 'schieramento')) {
+  if (gs.ora > 1 || gs.phase === 'game_over' || (hasPassedSchieramento && gs.phase !== 'scommesse')) {
     return TUTORIAL_STEPS.done;
   }
+  if (gs.phase === 'scommesse') return TUTORIAL_STEPS.bet;
 
   const myCardsInLane0 = gs.lanes[0]?.slotsByPlayer[0]?.length ?? 0;
   if (myCardsInLane0 === 0) {
@@ -142,7 +162,7 @@ export function resolveTutorialStep(
   if (myCardsInLane0 === 1) {
     return selectedCardId === 'tut-alba-2b' ? TUTORIAL_STEPS.combo : TUTORIAL_STEPS.select2;
   }
-  return TUTORIAL_STEPS.bet;
+  return TUTORIAL_STEPS.pass_to_bet;
 }
 
 export function renderSpotlightOverlay(
@@ -171,9 +191,9 @@ export function renderSpotlightOverlay(
 
   const exitBtn = document.createElement('button');
   exitBtn.type = 'button';
-  exitBtn.className = 'btn btn--ghost btn--sm';
+  exitBtn.className = 'btn btn--ghost';
   exitBtn.setAttribute('data-testid', 'tutorial-exit-btn');
-  exitBtn.textContent = step.id === 'done' ? 'Fine' : 'Esci';
+  exitBtn.textContent = step.id === 'done' ? 'Fine' : 'Salta';
   exitBtn.addEventListener('click', onExit);
 
   banner.append(copy, exitBtn);
@@ -199,14 +219,14 @@ export function renderSpotlightOverlay(
     const placeBottom = r.top < window.innerHeight * 0.45;
     if (placeBottom) {
       banner.style.top = 'auto';
-      banner.style.bottom = `${Math.max(16, window.innerHeight - r.bottom - 92)}px`;
+      banner.style.bottom = `${Math.max(16, window.innerHeight - r.bottom - 96)}px`;
       if (r.bottom > window.innerHeight * 0.72) {
         banner.style.bottom = 'auto';
-        banner.style.top = '16px';
+        banner.style.top = '64px';
       }
     } else {
       banner.style.bottom = 'auto';
-      banner.style.top = '66px';
+      banner.style.top = '64px';
     }
   });
 

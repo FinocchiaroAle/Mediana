@@ -40,13 +40,17 @@ import { attachCardGestures } from '../motion/gestureDrag.ts';
 import { registerServiceWorker } from '../pwa/registerSw.ts';
 import {
   clearActiveMatch,
+  loadMusicEnabled,
   loadSavedMatch,
+  loadSessionMode,
   loadSettings,
   loadSolitaireUnlocks,
   loadStats,
   recordMatchResult,
   resetStats,
   saveActiveMatch,
+  saveMusicEnabled,
+  saveSessionMode,
   saveSettings,
   unlockNextSolitaireReward,
   type AllModeStats,
@@ -82,6 +86,9 @@ import {
   renderSettingsSheet,
   type HomeTab,
 } from './sheets.ts';
+import { renderSplashOverlay } from './splash.ts';
+import { renderWelcomeScreen } from './welcomeScreen.ts';
+import { playScreenTransition } from '../motion/choreographies.ts';
 
 type OverlayKind =
   | 'none'
@@ -121,7 +128,9 @@ export class MeridianaApp {
   private matchEpoch = 0;
 
   private settings: UserSettings = loadSettings();
+  private musicEnabled: boolean = loadMusicEnabled();
   private stats: AllModeStats = loadStats();
+  private showSplash = false;
   private knownHandIds = new Set<string>();
   private tutorialActive = false;
   private tutorialPassedSchieramento = false;
@@ -170,11 +179,23 @@ export class MeridianaApp {
 
     this.applyTheme(this.settings.theme);
     soundSynth.setEnabled(this.settings.soundEnabled);
+    soundSynth.setMusicEnabled(this.musicEnabled);
     haptics.setEnabled(this.settings.hapticsEnabled);
     document.documentElement.setAttribute(
       'data-reduced-motion',
       this.settings.reducedMotion ? 'true' : 'false',
     );
+    window.addEventListener('pointerdown', () => soundSynth.unlockAmbientFromGesture(), {
+      once: true,
+      passive: true,
+    });
+
+    try {
+      this.showSplash =
+        sessionStorage.getItem('meridiana:splash_seen') !== '1' && !this.settings.reducedMotion;
+    } catch {
+      this.showSplash = false;
+    }
 
     registerServiceWorker((applyUpdate) => {
       this.updateReadyHandler = applyUpdate;
@@ -421,6 +442,26 @@ export class MeridianaApp {
     const card = view.viewerHand.find((c) => c.id === cardId);
     if (card === undefined) return false;
 
+    if (this.tutorialActive) {
+      const step = resolveTutorialStep(
+        gs,
+        this.selectedCardId,
+        this.isRevealing,
+        this.tutorialPassedSchieramento,
+      );
+      if (step.expectedLaneIndex !== undefined && laneIndex !== step.expectedLaneIndex) {
+        soundSynth.playTap();
+        const laneEl = document.querySelector<HTMLElement>(`[data-testid="lane-${laneIndex}"]`);
+        if (laneEl !== null) horizontalErrorShake(laneEl);
+        this.showToast('Posala nella Fascia 1 evidenziata');
+        return false;
+      }
+      if (step.id === 'pass_to_bet') {
+        this.showToast('Premi Passa per scommettere');
+        return false;
+      }
+    }
+
     const viewer = view.players.find((p) => p.id === viewerId)!;
     const cost = getDeployCost(card);
     const needed = Math.max(0, cost - this.dualUseCardIds.length);
@@ -494,22 +535,16 @@ export class MeridianaApp {
       this.persistMatch();
     }
 
-    // Tutorial convenience transition
-    if (
-      this.tutorialActive &&
-      res.state.phase === 'schieramento' &&
-      (res.state.lanes[0]?.slotsByPlayer[0]?.length ?? 0) >= 2 &&
-      !this.tutorialPassedSchieramento
-    ) {
+    // Tutorial: keep guide progression strictly on-rails without blocking
+    if (this.tutorialActive && action.type === 'PASS_SCHIERAMENTO') {
       this.tutorialPassedSchieramento = true;
       let tutState = res.state;
-      for (let guard = 0; guard < 4 && tutState.phase === 'schieramento'; guard++) {
-        const nextRes = stepGame(tutState, {
+      if (tutState.phase === 'schieramento' && tutState.activePlayerId !== 0) {
+        const aiPass = stepGame(tutState, {
           type: 'PASS_SCHIERAMENTO',
           playerId: tutState.activePlayerId,
         });
-        if (nextRes.error !== undefined) break;
-        tutState = nextRes.state;
+        if (aiPass.error === undefined) tutState = aiPass.state;
       }
       this.gameState = tutState;
       this.resetSelections();
@@ -746,11 +781,20 @@ export class MeridianaApp {
     if (this.overlay === 'settings') {
       return renderSettingsSheet({
         settings: this.settings,
+        musicEnabled: this.musicEnabled,
         stats: this.stats,
         onTheme: (id) => {
           this.settings = { ...this.settings, theme: id };
           saveSettings(this.settings);
           this.applyTheme(id);
+          this.render();
+        },
+        onToggleMusic: () => {
+          const next = !this.musicEnabled;
+          this.musicEnabled = next;
+          soundSynth.setMusicEnabled(next);
+          saveMusicEnabled(next);
+          if (next) soundSynth.playSelect();
           this.render();
         },
         onToggleSound: () => {
@@ -799,6 +843,7 @@ export class MeridianaApp {
 
   private renderPhaseSheet(gs: GameState, viewerId: number): HTMLElement | null {
     if (this.isRevealing || this.shouldShowCurtain(gs)) return null;
+    if (this.tutorialActive && gs.ora > 1) return null;
     const active = gs.players.find((p) => p.id === gs.activePlayerId);
     if (active === undefined || active.seatType !== 'human' || active.id !== viewerId) {
       return null;
@@ -1214,6 +1259,24 @@ export class MeridianaApp {
             this.render();
             return;
           }
+          if (this.tutorialActive) {
+            const step = resolveTutorialStep(
+              gs,
+              this.selectedCardId,
+              this.isRevealing,
+              this.tutorialPassedSchieramento,
+            );
+            if (step.expectedCardId !== undefined && cardId !== step.expectedCardId) {
+              soundSynth.playTap();
+              this.showToast('Segui la carta evidenziata');
+              return;
+            }
+            if (step.id === 'pass_to_bet') {
+              soundSynth.playTap();
+              this.showToast('Premi Passa per scommettere');
+              return;
+            }
+          }
           const wasSelected = this.selectedCardId === cardId;
           this.selectedCardId = wasSelected ? null : cardId;
           const cardObj = view.viewerHand.find((h) => h.id === cardId);
@@ -1343,7 +1406,21 @@ export class MeridianaApp {
     let newlyAddedHandEls: HTMLElement[] = [];
     let currentView: PublicGameView | null = null;
 
-    if (this.screen === 'home' || this.gameState === null) {
+    if (this.screen === 'home' && loadSessionMode() === null && !this.tutorialActive) {
+      const wel = renderWelcomeScreen({
+        onLogin: () => this.showToast('Accesso account in attivazione'),
+        onSignup: () => this.showToast('Registrazione in attivazione'),
+        onGoogle: () => this.showToast('Accesso Google disponibile con Supabase'),
+        onGuest: () => {
+          soundSynth.playSelect();
+          saveSessionMode('guest');
+          this.render();
+          playScreenTransition(this.root.querySelector<HTMLElement>('[data-testid="home-screen"]'));
+        },
+        onOpenSettings: () => this.openOverlay('settings'),
+      });
+      this.root.append(wel);
+    } else if (this.screen === 'home' || this.gameState === null) {
       const saved = loadSavedMatch();
       this.root.append(
         renderHomeScreen({
@@ -1374,6 +1451,7 @@ export class MeridianaApp {
             soundSynth.playTap();
             this.homeTab = tab;
             this.render();
+            playScreenTransition(this.root.querySelector<HTMLElement>('.home-hero'));
           },
         }),
       );
@@ -1461,6 +1539,16 @@ export class MeridianaApp {
       btn.addEventListener('click', () => this.updateReadyHandler?.());
       banner.append(txt, btn);
       this.root.append(banner);
+    }
+
+    if (this.showSplash) {
+      this.root.append(
+        renderSplashOverlay(() => {
+          this.showSplash = false;
+          this.render();
+          playScreenTransition(this.root.querySelector<HTMLElement>('.screen'));
+        }),
+      );
     }
 
     animateFlip(this.cardRegistry, prevRects, 'soft');
