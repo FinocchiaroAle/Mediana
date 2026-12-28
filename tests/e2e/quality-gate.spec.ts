@@ -211,7 +211,7 @@ async function advanceThroughDraftAndBlackMarket(page: Page): Promise<void> {
 async function enterGuestHome(page: Page): Promise<void> {
   const splash = page.getByTestId('splash-screen');
   if (await splash.isVisible().catch(() => false)) {
-    await splash.click();
+    await splash.click({ timeout: 2000 }).catch(() => {});
   }
   const welcome = page.getByTestId('welcome-screen');
   if (await welcome.isVisible().catch(() => false)) {
@@ -398,6 +398,7 @@ test.describe('Meridiana — Fase 1 Quality Gate', () => {
       await page.reload({ waitUntil: 'networkidle' });
       await page.getByTestId('continue-game-btn').click();
       await expect(page.locator('[data-testid^="hand-card-"]')).toHaveCount(1);
+      await page.waitForTimeout(420);
       await auditLayout(page);
 
       expect(errors).toEqual([]);

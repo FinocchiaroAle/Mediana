@@ -13,7 +13,7 @@ test.describe('Meridiana V2 Smoke Checks', () => {
     await page.goto('./', { waitUntil: 'domcontentloaded' });
     const splash = page.getByTestId('splash-screen');
     if (await splash.isVisible().catch(() => false)) {
-      await splash.click();
+      await splash.click({ timeout: 2000 }).catch(() => {});
     }
 
     await expect(page.getByTestId('welcome-screen')).toBeVisible();

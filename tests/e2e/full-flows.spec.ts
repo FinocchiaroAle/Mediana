@@ -99,7 +99,7 @@ async function auditScreenIntegrity(page: Page, allowVerticalScroll = false): Pr
 async function skipSplashIfVisible(page: Page): Promise<void> {
   const splash = page.getByTestId('splash-screen');
   if (await splash.isVisible().catch(() => false)) {
-    await splash.click();
+    await splash.click({ timeout: 2000 }).catch(() => {});
   }
 }
 

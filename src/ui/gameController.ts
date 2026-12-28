@@ -27,7 +27,6 @@ import {
 } from '../motion/motionEngine.ts';
 import {
   playBetChipsArc,
-  playCardSelect,
   playComboLink,
   playDealSequence,
   playDeployImpact,
@@ -39,6 +38,7 @@ import {
   playTurnSunArc,
 } from '../motion/choreographies.ts';
 import { attachCardGestures } from '../motion/gestureDrag.ts';
+import { spring } from '../motion/spring.ts';
 import { registerServiceWorker } from '../pwa/registerSw.ts';
 import {
   clearActiveMatch,
@@ -61,7 +61,7 @@ import {
 } from '../storage/store.ts';
 import { createPokerChipStack } from './chips.ts';
 import { renderHandFan } from './handFan.ts';
-import { COMBO_LABELS, EVENT_INFO, THEMES, type ThemeId } from './i18n.ts';
+import { COMBO_LABELS, EVENT_INFO, HOUSE_LABELS, HOUSE_POWERS, THEMES, type ThemeId } from './i18n.ts';
 import { createUiIconSvg } from './icons.ts';
 import { renderHorizontalLaneRow } from './laneRow.ts';
 import {
@@ -630,6 +630,32 @@ export class MeridianaApp {
       return false;
     }
 
+    const cardEl = this.cardRegistry.get(card.id);
+    const laneEl = document.querySelector<HTMLElement>(`[data-testid="lane-${laneIndex}"]`);
+    if (cardEl !== undefined && laneEl !== null) {
+      const a = cardEl.getBoundingClientRect();
+      const to = laneEl.getBoundingClientRect();
+      const clone = cardEl.cloneNode(true) as HTMLElement;
+      clone.style.cssText = `position:fixed;left:${a.left}px;top:${a.top}px;width:${a.width}px;height:${a.height}px;margin:0;z-index:85;pointer-events:none;`;
+      document.body.append(clone);
+      const dx = to.left + to.width / 2 - a.left - a.width / 2;
+      const dy = to.bottom - 60 - a.top - a.height / 2;
+      spring(
+        (p) => {
+          clone.style.transform = `translate(${(dx * p).toFixed(1)}px,${(dy * p - Math.sin(Math.min(p, 1) * Math.PI) * 90).toFixed(1)}px) rotate(${((1 - p) * -12).toFixed(1)}deg) scale(${(1 - 0.65 * p).toFixed(3)})`;
+        },
+        0,
+        1,
+        110,
+        16,
+        () => clone.remove(),
+      );
+    }
+
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      navigator.vibrate(18);
+    }
+
     this.dispatchAction({
       type: 'DEPLOY_CARD',
       playerId: viewerId,
@@ -932,6 +958,15 @@ export class MeridianaApp {
       const cost = getDeployCost(sel);
       if (cost > viewer.vex + this.dualUseCardIds.length) {
         return `Servono ${cost} Vex · usa Scarta +1V`;
+      }
+      if (sel.kind === 'jolly_eco') {
+        return 'Jolly Eco · raddoppia la tua combo più alta';
+      }
+      if (sel.kind === 'jolly_ladro') {
+        return 'Jolly Ladro · copia la miglior combo avversaria';
+      }
+      if (sel.house !== null) {
+        return `${HOUSE_LABELS[sel.house]} · ${HOUSE_POWERS[sel.house].full}`;
       }
       return 'Trascina o tocca una fascia';
     }
@@ -1543,9 +1578,6 @@ export class MeridianaApp {
             this.faceDownMode = false;
           }
           this.render();
-          if (!wasSelected) {
-            playCardSelect(this.cardRegistry.get(cardId) ?? null);
-          }
         },
         onAttachGestures: (btn, card, allowDrag) => {
           attachCardGestures(btn, card, allowDrag, {
