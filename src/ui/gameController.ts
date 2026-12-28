@@ -28,7 +28,6 @@ import {
 import {
   playBetChipsArc,
   playComboLink,
-  playDealSequence,
   playDeployImpact,
   playEndGameRain,
   playFaceDownFlipDeploy,
@@ -38,6 +37,7 @@ import {
   playTurnSunArc,
 } from '../motion/choreographies.ts';
 import { attachCardGestures } from '../motion/gestureDrag.ts';
+import { isReducedMotionActive } from '../motion/motionEngine.ts';
 import { spring } from '../motion/spring.ts';
 import { registerServiceWorker } from '../pwa/registerSw.ts';
 import {
@@ -60,7 +60,7 @@ import {
   type UserSettings,
 } from '../storage/store.ts';
 import { createPokerChipStack } from './chips.ts';
-import { renderHandFan } from './handFan.ts';
+import { renderHandFan, syncHandSelectionInPlace } from './handFan.ts';
 import { COMBO_LABELS, EVENT_INFO, HOUSE_LABELS, HOUSE_POWERS, THEMES, type ThemeId } from './i18n.ts';
 import { createUiIconSvg } from './icons.ts';
 import { renderHorizontalLaneRow } from './laneRow.ts';
@@ -75,7 +75,6 @@ import {
   renderBlackMarketSheet,
   renderCardInspectorSheet,
   renderDiscardExcessSheet,
-  renderDraftSheet,
   renderGameOverSheet,
   renderGuideSheet,
   renderHomeScreen,
@@ -181,11 +180,12 @@ export class MeridianaApp {
 
   private showSplash = false;
   private knownHandIds = new Set<string>();
+  private pendingDealCardIds = new Set<string>();
+  private lastHandScrollLeft = 0;
   private tutorialActive = false;
   private tutorialPassedSchieramento = false;
 
   // Selections
-  private draftSelectedCardId: string | null = null;
   private bmSelectedCardId: string | null = null;
   private relicSelectedId: RelicId | null = null;
   private coronaLane: number | null = null;
@@ -474,7 +474,6 @@ export class MeridianaApp {
   }
 
   private resetSelections(): void {
-    this.draftSelectedCardId = null;
     this.bmSelectedCardId = null;
     this.relicSelectedId = null;
     this.coronaLane = null;
@@ -511,9 +510,13 @@ export class MeridianaApp {
         : {}),
       rules: { enableEvents: adv, enableLaws: adv, enableRaddoppio: adv },
     });
+    this.knownHandIds.clear();
+    this.pendingDealCardIds.clear();
+    this.lastHandScrollLeft = 0;
     this.lastRevealedHumanId = null;
     this.tutorialActive = false;
     this.tutorialPassedSchieramento = false;
+    this.autoResolveDraftPhase();
     this.matchStartMs = Date.now();
     this.matchCombos.clear();
     this.matchHouses.clear();
@@ -530,6 +533,198 @@ export class MeridianaApp {
     this.syncSkyPhase(this.gameState);
     this.render();
     this.scheduleAiIfNeeded();
+  }
+
+  /**
+   * Fix 1: Replaces manual Draft selection with automatic random dealing from
+   * the engine's already-shuffled deck/market, queuing newly dealt viewer cards
+   * for staggered spring deal animation.
+   */
+  private autoResolveDraftPhase(): void {
+    if (this.gameState === null || this.tutorialActive) return;
+    if (this.gameState.phase !== 'draft') return;
+
+    const viewerId = this.getViewerId(this.gameState);
+    const beforeIds = new Set(
+      (this.gameState.players.find((p) => p.id === viewerId)?.hand ?? []).map((c) => c.id),
+    );
+
+    let safety = 0;
+    while (
+      this.gameState.phase === 'draft' &&
+      this.gameState.draftMarket.length > 0 &&
+      safety < 64
+    ) {
+      safety += 1;
+      const topCard = this.gameState.draftMarket[0]!;
+      const res = stepGame(this.gameState, {
+        type: 'DRAFT_PICK',
+        playerId: this.gameState.activePlayerId,
+        cardId: topCard.id,
+      });
+      if (res.error !== undefined) break;
+      this.gameState = res.state;
+    }
+
+    const afterHand = this.gameState.players.find((p) => p.id === viewerId)?.hand ?? [];
+    for (const c of afterHand) {
+      if (!beforeIds.has(c.id)) {
+        this.pendingDealCardIds.add(c.id);
+      }
+    }
+  }
+
+  /**
+   * Fix 1: Prototype spring deal animation (~70ms stagger, flight + rotation + scale).
+   */
+  private playSpringDealSequence(cardEls: readonly HTMLButtonElement[]): void {
+    if (cardEls.length === 0) return;
+    if (isReducedMotionActive()) {
+      for (const el of cardEls) {
+        delete el.dataset.dealing;
+        el.style.opacity = '';
+        el.style.transform = '';
+      }
+      return;
+    }
+
+    cardEls.forEach((el, idx) => {
+      const dir = idx % 2 === 0 ? -1 : 1;
+      const startX = dir * 32;
+      const startY = -130;
+      const startRot = dir * 14;
+      el.dataset.dealing = 'true';
+      el.style.opacity = '0';
+      el.style.transform = `translate3d(${startX}px, ${startY}px, 0) rotate(${startRot}deg) scale(0.68)`;
+
+      window.setTimeout(() => {
+        if (!el.isConnected) {
+          delete el.dataset.dealing;
+          return;
+        }
+        soundSynth.playDeploy();
+        spring(
+          (p) => {
+            const inv = 1 - p;
+            const op = Math.min(1, Math.max(0, p * 2.4));
+            el.style.opacity = op.toFixed(3);
+            el.style.transform = `translate3d(${(startX * inv).toFixed(1)}px, ${(startY * inv).toFixed(1)}px, 0) rotate(${(startRot * inv).toFixed(2)}deg) scale(${(0.68 + 0.32 * p).toFixed(4)})`;
+          },
+          0,
+          1,
+          120,
+          14,
+          () => {
+            delete el.dataset.dealing;
+            el.style.opacity = '';
+            el.style.transform = '';
+          },
+        );
+      }, idx * 70);
+    });
+  }
+
+  /**
+   * Fix 3: Zero-flicker selection state updater.
+   * Updates ONLY classes, aria attributes, guide text, lane drop targets, and
+   * dock button states in-place — completely bypassing render() / replaceChildren().
+   */
+  private updateSelectionUI(): void {
+    if (this.gameState === null || this.screen !== 'game') return;
+    if (this.tutorialActive) {
+      this.render();
+      return;
+    }
+    const gs = this.gameState;
+    const viewerId = this.getViewerId(gs);
+    const view = toPublicView(gs, viewerId);
+    const viewer = view.players.find((p) => p.id === view.viewerId) ?? view.players[0]!;
+    const isViewerTurn = !this.isRevealing && view.activePlayerId === viewer.id;
+
+    // 1. Hand cards: classList + aria-selected + spring transform only (no DOM/SVG rebuild)
+    const fanEl = this.root.querySelector<HTMLElement>('[data-testid="hand-fan"]');
+    syncHandSelectionInPlace(fanEl, {
+      selectedCardId: this.selectedCardId,
+      dualUseSelectedIds: this.dualUseCardIds,
+      dualUseMode: this.dualUseMode,
+      interactive: view.phase === 'schieramento' && isViewerTurn,
+    });
+
+    // 2. Guide strip text in-place (mutate Text node value directly to avoid even text-node replacement)
+    const guideEl = this.root.querySelector<HTMLElement>('[data-testid="guide-message"]');
+    if (guideEl !== null) {
+      const nextGuide = this.computeGuideMessage(view);
+      if (guideEl.firstChild !== null && guideEl.firstChild.nodeType === Node.TEXT_NODE) {
+        if (guideEl.firstChild.nodeValue !== nextGuide) {
+          guideEl.firstChild.nodeValue = nextGuide;
+        }
+      } else if (guideEl.textContent !== nextGuide) {
+        guideEl.textContent = nextGuide;
+      }
+    }
+
+    // 3. Lane drop targets & click handlers in-place (zero column/sun rebuild)
+    for (const lane of view.lanes) {
+      const laneEl = this.root.querySelector<HTMLElement>(`[data-testid="lane-${lane.index}"]`);
+      if (laneEl === null) continue;
+      const myCards = lane.slotsByPlayer[viewer.id] ?? [];
+      const maxSlots = lane.currentLaw === 'strettoia' ? MAX_SLOTS_STRETTOIA : MAX_SLOTS_DEFAULT;
+      const canDropOnLane =
+        view.phase === 'schieramento' &&
+        isViewerTurn &&
+        this.selectedCardId !== null &&
+        !this.dualUseMode &&
+        myCards.length < maxSlots;
+
+      laneEl.classList.toggle('lane-row--drop-target', canDropOnLane);
+      if (canDropOnLane) {
+        laneEl.onclick = () => {
+          if (this.selectedCardId !== null) this.attemptDeploy(this.selectedCardId, lane.index);
+        };
+      } else if (view.laneCount === 4) {
+        laneEl.onclick = () => {
+          this.inspectorLaneIdx = lane.index;
+          this.inspectorCustodeFocus = false;
+          this.openOverlay('inspector_lane');
+        };
+      } else {
+        laneEl.onclick = null;
+      }
+    }
+
+    // 4. Dock action buttons (Coperta / Scarta +1V) toggled in-place without node creation
+    const selCard = view.viewerHand.find((c) => c.id === this.selectedCardId);
+    const needsDual = selCard !== undefined && getDeployCost(selCard) > viewer.vex;
+    const showDual = needsDual || this.dualUseMode;
+
+    const dualBtn = this.root.querySelector<HTMLButtonElement>('[data-testid="toggle-dual-use-btn"]');
+    if (dualBtn !== null) {
+      dualBtn.hidden = !showDual;
+      dualBtn.classList.toggle('btn--primary', this.dualUseMode);
+      dualBtn.classList.toggle('btn--ghost', !this.dualUseMode);
+      dualBtn.setAttribute('aria-pressed', this.dualUseMode ? 'true' : 'false');
+      const nextDualText =
+        this.dualUseCardIds.length > 0 ? `+${this.dualUseCardIds.length}V` : 'Scarta +1V';
+      if (dualBtn.firstChild !== null && dualBtn.firstChild.nodeType === Node.TEXT_NODE) {
+        if (dualBtn.firstChild.nodeValue !== nextDualText) {
+          dualBtn.firstChild.nodeValue = nextDualText;
+        }
+      } else if (dualBtn.textContent !== nextDualText) {
+        dualBtn.textContent = nextDualText;
+      }
+    }
+
+    const fdBtn = this.root.querySelector<HTMLButtonElement>('[data-testid="toggle-facedown-btn"]');
+    if (fdBtn !== null) {
+      const canFaceDown =
+        !viewer.usedFaceDownThisOra &&
+        (selCard === undefined || (selCard.kind !== 'jolly_eco' && selCard.kind !== 'jolly_ladro'));
+      fdBtn.hidden = showDual;
+      fdBtn.disabled = !canFaceDown;
+      fdBtn.classList.toggle('btn--primary', this.faceDownMode);
+      fdBtn.classList.toggle('btn--ghost', !this.faceDownMode);
+      fdBtn.setAttribute('aria-pressed', this.faceDownMode ? 'true' : 'false');
+    }
   }
 
   private persistMatch(): void {
@@ -688,6 +883,7 @@ export class MeridianaApp {
     }
 
     this.gameState = res.state;
+    this.autoResolveDraftPhase();
     this.resetSelections();
     this.syncSkyPhase(this.gameState);
 
@@ -1143,24 +1339,7 @@ export class MeridianaApp {
 
     switch (view.phase) {
       case 'draft':
-        return renderDraftSheet(
-          view,
-          this.draftSelectedCardId,
-          (id) => {
-            this.draftSelectedCardId = id;
-            soundSynth.playSelect();
-            this.render();
-          },
-          () => {
-            if (this.draftSelectedCardId !== null) {
-              this.dispatchAction({
-                type: 'DRAFT_PICK',
-                playerId: viewerId,
-                cardId: this.draftSelectedCardId,
-              });
-            }
-          },
-        );
+        return null;
       case 'mercato_nero':
         return renderBlackMarketSheet(
           view,
@@ -1310,7 +1489,7 @@ export class MeridianaApp {
 
   private renderMatchBoard(gs: GameState, view: PublicGameView): {
     readonly board: HTMLElement;
-    readonly newlyAddedHandEls: HTMLElement[];
+    readonly newlyAddedHandEls: HTMLButtonElement[];
   } {
     const viewer = view.players.find((p) => p.id === view.viewerId) ?? view.players[0]!;
     const opponents = view.players.filter((p) => p.id !== viewer.id);
@@ -1550,7 +1729,7 @@ export class MeridianaApp {
             this.dualUseCardIds = this.dualUseCardIds.includes(cardId)
               ? this.dualUseCardIds.filter((x) => x !== cardId)
               : [...this.dualUseCardIds, cardId];
-            this.render();
+            this.updateSelectionUI();
             return;
           }
           if (this.tutorialActive) {
@@ -1577,7 +1756,7 @@ export class MeridianaApp {
           if (cardObj !== undefined && (cardObj.kind === 'jolly_eco' || cardObj.kind === 'jolly_ladro')) {
             this.faceDownMode = false;
           }
-          this.render();
+          this.updateSelectionUI();
         },
         onAttachGestures: (btn, card, allowDrag) => {
           attachCardGestures(btn, card, allowDrag, {
@@ -1627,37 +1806,40 @@ export class MeridianaApp {
     } else if (view.phase === 'schieramento' && isViewerTurn) {
       const selCard = view.viewerHand.find((c) => c.id === this.selectedCardId);
       const needsDual = selCard !== undefined && getDeployCost(selCard) > viewer.vex;
+      const showDual = needsDual || this.dualUseMode;
 
-      if (needsDual || this.dualUseMode) {
-        const dualBtn = document.createElement('button');
-        dualBtn.type = 'button';
-        dualBtn.className = `btn${this.dualUseMode ? ' btn--primary' : ' btn--ghost'}`;
-        dualBtn.setAttribute('data-testid', 'toggle-dual-use-btn');
-        dualBtn.textContent =
-          this.dualUseCardIds.length > 0 ? `+${this.dualUseCardIds.length}V` : 'Scarta +1V';
-        dualBtn.addEventListener('click', () => {
-          soundSynth.playTap();
-          this.dualUseMode = !this.dualUseMode;
-          this.render();
-        });
-        actions.append(dualBtn);
-      } else {
-        const canFaceDown =
-          !viewer.usedFaceDownThisOra &&
-          (selCard === undefined || (selCard.kind !== 'jolly_eco' && selCard.kind !== 'jolly_ladro'));
-        const fdBtn = document.createElement('button');
-        fdBtn.type = 'button';
-        fdBtn.className = `btn${this.faceDownMode ? ' btn--primary' : ' btn--ghost'}`;
-        fdBtn.setAttribute('data-testid', 'toggle-facedown-btn');
-        fdBtn.disabled = !canFaceDown;
-        fdBtn.append(createUiIconSvg('eye', 18), document.createTextNode('Coperta'));
-        fdBtn.addEventListener('click', () => {
-          soundSynth.playTap();
-          this.faceDownMode = !this.faceDownMode;
-          this.render();
-        });
-        actions.append(fdBtn);
-      }
+      const dualBtn = document.createElement('button');
+      dualBtn.type = 'button';
+      dualBtn.className = `btn${this.dualUseMode ? ' btn--primary' : ' btn--ghost'}`;
+      dualBtn.setAttribute('data-testid', 'toggle-dual-use-btn');
+      dualBtn.setAttribute('aria-pressed', this.dualUseMode ? 'true' : 'false');
+      dualBtn.hidden = !showDual;
+      dualBtn.textContent =
+        this.dualUseCardIds.length > 0 ? `+${this.dualUseCardIds.length}V` : 'Scarta +1V';
+      dualBtn.addEventListener('click', () => {
+        soundSynth.playTap();
+        this.dualUseMode = !this.dualUseMode;
+        this.updateSelectionUI();
+      });
+      actions.append(dualBtn);
+
+      const canFaceDown =
+        !viewer.usedFaceDownThisOra &&
+        (selCard === undefined || (selCard.kind !== 'jolly_eco' && selCard.kind !== 'jolly_ladro'));
+      const fdBtn = document.createElement('button');
+      fdBtn.type = 'button';
+      fdBtn.className = `btn${this.faceDownMode ? ' btn--primary' : ' btn--ghost'}`;
+      fdBtn.setAttribute('data-testid', 'toggle-facedown-btn');
+      fdBtn.setAttribute('aria-pressed', this.faceDownMode ? 'true' : 'false');
+      fdBtn.hidden = showDual;
+      fdBtn.disabled = !canFaceDown;
+      fdBtn.append(createUiIconSvg('eye', 18), document.createTextNode('Coperta'));
+      fdBtn.addEventListener('click', () => {
+        soundSynth.playTap();
+        this.faceDownMode = !this.faceDownMode;
+        this.updateSelectionUI();
+      });
+      actions.append(fdBtn);
 
       const passBtn = document.createElement('button');
       passBtn.type = 'button';
@@ -1691,11 +1873,16 @@ export class MeridianaApp {
   }
 
   public render(): void {
+    const prevFan = this.root.querySelector<HTMLElement>('[data-testid="hand-fan"]');
+    if (prevFan !== null) {
+      this.lastHandScrollLeft = prevFan.scrollLeft;
+    }
     const prevRects = captureRects(this.cardRegistry);
     this.root.replaceChildren();
 
-    let newlyAddedHandEls: HTMLElement[] = [];
+    let newlyAddedHandEls: HTMLButtonElement[] = [];
     let currentView: PublicGameView | null = null;
+    let boardObstructed = false;
 
     if (this.screen === 'home' && loadSessionMode() === null && !this.tutorialActive) {
       const wel = renderWelcomeScreen({
@@ -1743,6 +1930,7 @@ export class MeridianaApp {
               this.gameState = payload.gameState;
               this.lastRevealedHumanId = payload.lastRevealedHumanId;
               this.lastSetup = payload.lastSetup;
+              this.autoResolveDraftPhase();
               this.screen = 'game';
               this.overlay = 'none';
               this.router.push('game');
@@ -1922,6 +2110,7 @@ export class MeridianaApp {
       this.root.append(res.board);
 
       if (this.shouldShowCurtain(gs)) {
+        boardObstructed = true;
         const nextH = gs.players.find((p) => p.id === gs.activePlayerId);
         this.root.append(
           renderPrivacyCurtain(nextH?.name ?? 'Giocatore', () => {
@@ -1933,6 +2122,7 @@ export class MeridianaApp {
           }),
         );
       } else if (gs.phase === 'game_over' && !this.isRevealing) {
+        boardObstructed = true;
         this.root.append(
           renderGameOverSheet(
             currentView,
@@ -1950,7 +2140,10 @@ export class MeridianaApp {
         );
       } else {
         const phaseSheet = this.renderPhaseSheet(gs, viewerId);
-        if (phaseSheet !== null) this.root.append(phaseSheet);
+        if (phaseSheet !== null) {
+          boardObstructed = true;
+          this.root.append(phaseSheet);
+        }
       }
 
       if (this.tutorialActive) {
@@ -1965,7 +2158,10 @@ export class MeridianaApp {
     }
 
     const overlayEl = this.renderOverlay(currentView);
-    if (overlayEl !== null) this.root.append(overlayEl);
+    if (overlayEl !== null) {
+      boardObstructed = true;
+      this.root.append(overlayEl);
+    }
 
     if (this.toastMessage !== null) {
       const toast = document.createElement('div');
@@ -2003,9 +2199,42 @@ export class MeridianaApp {
       );
     }
 
+    const mountedFan = this.root.querySelector<HTMLElement>('[data-testid="hand-fan"]');
+    if (mountedFan !== null && this.lastHandScrollLeft > 0) {
+      mountedFan.scrollLeft = this.lastHandScrollLeft;
+    }
+
     animateFlip(this.cardRegistry, prevRects, 'soft');
-    if (newlyAddedHandEls.length > 0 && !this.tutorialActive) {
-      playDealSequence(newlyAddedHandEls, document.querySelector<HTMLElement>('[data-testid="top-bar"]'));
+
+    if (
+      this.screen === 'game' &&
+      !this.tutorialActive &&
+      !this.isRevealing &&
+      !boardObstructed &&
+      currentView !== null
+    ) {
+      const dealEls: HTMLButtonElement[] = [];
+      const seen = new Set<string>();
+      for (const c of currentView.viewerHand) {
+        if (this.pendingDealCardIds.has(c.id)) {
+          const el = this.cardRegistry.get(c.id);
+          if (el !== undefined) {
+            dealEls.push(el);
+            seen.add(c.id);
+          }
+        }
+      }
+      for (const el of newlyAddedHandEls) {
+        const cid = el.dataset.cardId;
+        if (cid !== undefined && !seen.has(cid)) {
+          dealEls.push(el);
+          seen.add(cid);
+        }
+      }
+      if (dealEls.length > 0) {
+        for (const cid of seen) this.pendingDealCardIds.delete(cid);
+        this.playSpringDealSequence(dealEls);
+      }
     }
   }
 }

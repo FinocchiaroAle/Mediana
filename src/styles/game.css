@@ -456,53 +456,45 @@
   }
 }
 
-/* Zone 4 & 5: Hand Fan (108px+) & Action Footer (56px) */
+/* Zone 4 & 5: Single-Row Horizontal Scrollable Hand & Compact Action Footer */
 .hand-dock {
   flex: 0 0 auto;
   background: var(--surface);
   border: var(--border-w) solid var(--border-subtle);
   border-radius: var(--radius-panel);
-  padding: var(--space-1) var(--space-2);
+  padding: 2px var(--space-2) 4px;
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
+  gap: 2px;
   box-shadow: var(--shadow-l2), var(--edge-top-light);
+  overflow: hidden;
 }
 
 .hand-fan {
   position: relative;
-  width: 100%;
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 8px;
-  padding-top: 18px;
+  display: flex;
+  flex-direction: row;
+  flex-wrap: nowrap;
+  align-items: flex-end;
+  gap: 10px;
+  margin: 0 calc(var(--space-2) * -1);
+  width: calc(100% + var(--space-2) * 2);
+  padding: 22px 14px 8px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scroll-snap-type: x mandatory;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  overscroll-behavior-x: contain;
+  overscroll-behavior-y: none;
+  scrollbar-width: none;
+  touch-action: pan-x;
   perspective: 700px;
   flex-shrink: 0;
-  overflow: visible;
-  align-items: end;
 }
 
-.hand-fan--two-rows {
-  gap: 18px 8px;
-  padding-top: 18px;
-  justify-items: center;
-}
-
-@media (max-height: 760px) {
-  .hand-fan--two-rows .m-card--hand {
-    max-width: 68px;
-  }
-
-  .hand-fan--two-rows .m-card--hand b {
-    font-size: 22px;
-    left: 7px;
-    top: 4px;
-  }
-
-  .hand-fan--two-rows .m-card--hand small {
-    font-size: 12px;
-    bottom: 5px;
-  }
+.hand-fan::-webkit-scrollbar {
+  display: none;
 }
 
 .hand-fan .m-card--dragging {
@@ -513,8 +505,8 @@
 }
 
 .dock-footer {
-  height: var(--footer-h);
-  min-height: var(--footer-h);
+  height: 52px;
+  min-height: 52px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -557,6 +549,15 @@
 .dock-actions .btn {
   padding: var(--space-0) 10px;
   font-size: var(--text-sm);
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  transition:
+    transform var(--dur-press) var(--ease-out),
+    opacity var(--dur-press) var(--ease-out);
+}
+
+.dock-actions .btn[hidden] {
+  display: none;
 }
 
 /* FX Overlay Elements */

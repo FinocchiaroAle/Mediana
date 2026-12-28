@@ -1,5 +1,5 @@
 import type { Card } from '../engine/types.ts';
-import { updateCardElement } from './cardComponent.ts';
+import { setCardSelectionState, updateCardElement } from './cardComponent.ts';
 
 export interface HandFanCallbacks {
   readonly getCardNode: (card: Card) => HTMLButtonElement;
@@ -8,8 +8,10 @@ export interface HandFanCallbacks {
 }
 
 /**
- * Straight 4-column grid hand matching docs/meridiana-prototipo.html (#hand).
- * Zero arc, zero rotation, wraps cleanly to row 2 for 5–8 cards (max 4 per row).
+ * Single-row horizontal scrollable hand with scroll-snap & edge peek.
+ * - Zero wrapping to 2 rows, zero vertical overflow.
+ * - Tracks horizontal scroll state so 3D tilt is suppressed while swiping.
+ * - Supports in-place selection updates without rebuilding DOM or restarting shine.
  */
 export function renderHandFan(options: {
   readonly cards: readonly Card[];
@@ -34,9 +36,24 @@ export function renderHandFan(options: {
   } = options;
 
   const fan = document.createElement('div');
-  fan.className = cards.length > 4 ? 'hand-fan hand-fan--two-rows' : 'hand-fan';
+  fan.className = 'hand-fan';
   fan.setAttribute('data-testid', 'hand-fan');
   fan.setAttribute('data-card-count', String(cards.length));
+
+  // Track active horizontal scroll so card 3D tilt stays disabled during swipe
+  let scrollIdleTimer: number | null = null;
+  fan.addEventListener(
+    'scroll',
+    () => {
+      fan.dataset.scrolling = 'true';
+      if (scrollIdleTimer !== null) window.clearTimeout(scrollIdleTimer);
+      scrollIdleTimer = window.setTimeout(() => {
+        delete fan.dataset.scrolling;
+        scrollIdleTimer = null;
+      }, 140);
+    },
+    { passive: true },
+  );
 
   for (const card of cards) {
     const isSel = card.id === selectedCardId;
@@ -64,4 +81,34 @@ export function renderHandFan(options: {
   }
 
   return fan;
+}
+
+/**
+ * In-place zero-flicker update of selection/dual-use classes & aria-selected
+ * for every card currently mounted inside `.hand-fan`.
+ */
+export function syncHandSelectionInPlace(
+  fanEl: HTMLElement | null,
+  options: {
+    readonly selectedCardId: string | null;
+    readonly dualUseSelectedIds: readonly string[];
+    readonly dualUseMode: boolean;
+    readonly interactive: boolean;
+  },
+): void {
+  if (fanEl === null) return;
+  const { selectedCardId, dualUseSelectedIds, dualUseMode, interactive } = options;
+  const buttons = fanEl.querySelectorAll<HTMLButtonElement>('.m-card--hand');
+  buttons.forEach((btn) => {
+    const cid = btn.dataset.cardId;
+    if (cid === undefined) return;
+    const isSel = cid === selectedCardId;
+    const isDual = dualUseSelectedIds.includes(cid);
+    const cardInteractive = interactive && !(dualUseMode && isSel);
+    setCardSelectionState(btn, {
+      selected: isSel,
+      dualUseSelected: isDual,
+      interactive: cardInteractive,
+    });
+  });
 }

@@ -19,24 +19,43 @@ export interface CardElementOptions {
   readonly showFaceDownBadge?: boolean;
 }
 
+export interface CardSelectionPatch {
+  readonly selected: boolean;
+  readonly dualUseSelected?: boolean;
+  readonly interactive?: boolean;
+  readonly dimmed?: boolean;
+}
+
 interface CardMotionState {
   lift: number;
   rx: number;
   ry: number;
   selected: boolean;
   tiltEnabled: boolean;
+  size: CardVisualSize;
   cancelSpring: (() => void) | null;
+  downX: number;
+  downY: number;
+  activeTouchId: number | null;
+  swipingHoriz: boolean;
 }
 
 const cardStateMap = new WeakMap<HTMLButtonElement, CardMotionState>();
 
+function isHandScrolling(btn: HTMLButtonElement): boolean {
+  const fan = btn.closest<HTMLElement>('.hand-fan');
+  return fan !== null && fan.dataset.scrolling === 'true';
+}
+
 function drawCardTransform(btn: HTMLButtonElement, st: CardMotionState): void {
-  if (btn.classList.contains('m-card--dragging')) return;
+  if (btn.classList.contains('m-card--dragging') || btn.dataset.dealing === 'true') return;
   if (st.lift === 0 && st.rx === 0 && st.ry === 0) {
     btn.style.transform = '';
     return;
   }
-  btn.style.transform = `translateY(${(-16 * st.lift).toFixed(2)}px) scale(${(1 + 0.08 * st.lift).toFixed(4)}) rotateX(${st.rx.toFixed(2)}deg) rotateY(${st.ry.toFixed(2)}deg)`;
+  const liftY = -14 * st.lift;
+  const sc = 1 + 0.06 * st.lift;
+  btn.style.transform = `translate3d(0, ${liftY.toFixed(2)}px, 0) scale(${sc.toFixed(4)}) rotateX(${st.rx.toFixed(2)}deg) rotateY(${st.ry.toFixed(2)}deg)`;
 }
 
 function bindCardTilt(btn: HTMLButtonElement): CardMotionState {
@@ -49,34 +68,159 @@ function bindCardTilt(btn: HTMLButtonElement): CardMotionState {
     ry: 0,
     selected: false,
     tiltEnabled: false,
+    size: 'hand',
     cancelSpring: null,
+    downX: 0,
+    downY: 0,
+    activeTouchId: null,
+    swipingHoriz: false,
   };
   cardStateMap.set(btn, st);
 
-  btn.addEventListener('pointermove', (e: PointerEvent) => {
-    const cur = cardStateMap.get(btn);
-    if (cur === undefined || !cur.tiltEnabled || btn.disabled || btn.classList.contains('m-card--dragging')) {
-      return;
-    }
-    const r = btn.getBoundingClientRect();
-    if (r.width <= 0 || r.height <= 0) return;
-    cur.ry = ((e.clientX - r.left) / r.width - 0.5) * 24;
-    cur.rx = -((e.clientY - r.top) / r.height - 0.5) * 24;
-    drawCardTransform(btn, cur);
-  });
+  btn.addEventListener(
+    'pointerdown',
+    (e: PointerEvent) => {
+      const cur = cardStateMap.get(btn);
+      if (cur === undefined) return;
+      cur.downX = e.clientX;
+      cur.downY = e.clientY;
+      cur.swipingHoriz = false;
+      if (e.pointerType !== 'mouse') {
+        cur.activeTouchId = e.pointerId;
+      }
+    },
+    { passive: true },
+  );
 
-  btn.addEventListener('pointerleave', () => {
+  btn.addEventListener(
+    'pointermove',
+    (e: PointerEvent) => {
+      const cur = cardStateMap.get(btn);
+      if (
+        cur === undefined ||
+        !cur.tiltEnabled ||
+        btn.disabled ||
+        btn.classList.contains('m-card--dragging') ||
+        btn.dataset.dealing === 'true'
+      ) {
+        return;
+      }
+
+      if (isHandScrolling(btn)) {
+        if (cur.rx !== 0 || cur.ry !== 0) {
+          cur.rx = 0;
+          cur.ry = 0;
+          drawCardTransform(btn, cur);
+        }
+        return;
+      }
+
+      if (e.pointerType !== 'mouse') {
+        if (cur.activeTouchId !== e.pointerId) return;
+        const dx = Math.abs(e.clientX - cur.downX);
+        const dy = Math.abs(e.clientY - cur.downY);
+        // Horizontal swipe belongs to carousel scroll: disable 3D tilt immediately
+        if (cur.swipingHoriz || (dx > 6 && dx >= dy)) {
+          cur.swipingHoriz = true;
+          if (cur.rx !== 0 || cur.ry !== 0) {
+            cur.rx = 0;
+            cur.ry = 0;
+            drawCardTransform(btn, cur);
+          }
+          return;
+        }
+      }
+
+      const r = btn.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) return;
+      cur.ry = ((e.clientX - r.left) / r.width - 0.5) * 24;
+      cur.rx = -((e.clientY - r.top) / r.height - 0.5) * 24;
+      drawCardTransform(btn, cur);
+    },
+    { passive: true },
+  );
+
+  const resetTilt = () => {
     const cur = cardStateMap.get(btn);
     if (cur === undefined) return;
-    cur.rx = 0;
-    cur.ry = 0;
-    drawCardTransform(btn, cur);
-  });
+    cur.activeTouchId = null;
+    cur.swipingHoriz = false;
+    if (cur.rx !== 0 || cur.ry !== 0) {
+      cur.rx = 0;
+      cur.ry = 0;
+      drawCardTransform(btn, cur);
+    }
+  };
+
+  btn.addEventListener('pointerleave', resetTilt, { passive: true });
+  btn.addEventListener('pointerup', resetTilt, { passive: true });
+  btn.addEventListener('pointercancel', resetTilt, { passive: true });
 
   return st;
 }
 
 let artUidCounter = 0;
+
+/**
+ * Lightweight zero-flicker selection updater:
+ * toggles ONLY classes, aria-selected, disabled state, and spring transform.
+ * Never touches innerHTML, SVG nodes, or .face:after shine animation.
+ */
+export function setCardSelectionState(
+  btn: HTMLButtonElement,
+  patch: CardSelectionPatch,
+): void {
+  const st = bindCardTilt(btn);
+  const wasSelected = st.selected;
+  st.selected = patch.selected;
+
+  btn.classList.toggle('m-card--selected', patch.selected);
+  btn.setAttribute('aria-selected', patch.selected ? 'true' : 'false');
+
+  if (patch.dualUseSelected !== undefined) {
+    btn.classList.toggle('m-card--dual-use', patch.dualUseSelected);
+  }
+  if (patch.dimmed !== undefined) {
+    btn.classList.toggle('m-card--dimmed', patch.dimmed);
+  }
+  if (patch.interactive !== undefined) {
+    btn.disabled = !patch.interactive;
+    st.tiltEnabled = patch.interactive && btn.dataset.cardId !== undefined && st.size !== 'lane';
+    if (!patch.interactive) {
+      btn.setAttribute('aria-disabled', 'true');
+    } else {
+      btn.removeAttribute('aria-disabled');
+    }
+  }
+
+  if (st.size === 'hand' || st.size === 'draft') {
+    if (patch.selected && !wasSelected) {
+      st.cancelSpring?.();
+      st.cancelSpring = spring(
+        (p) => {
+          st.lift = p;
+          drawCardTransform(btn, st);
+        },
+        st.lift,
+        1,
+        300,
+        15,
+      );
+    } else if (!patch.selected && wasSelected) {
+      st.cancelSpring?.();
+      st.cancelSpring = spring(
+        (p) => {
+          st.lift = p;
+          drawCardTransform(btn, st);
+        },
+        st.lift,
+        0,
+        190,
+        17,
+      );
+    }
+  }
+}
 
 export function createCardElement(options: CardElementOptions): HTMLButtonElement {
   const btn = document.createElement('button');
@@ -101,15 +245,23 @@ export function updateCardElement(btn: HTMLButtonElement, options: CardElementOp
   const st = bindCardTilt(btn);
   const wasSelected = st.selected;
   st.selected = selected;
+  st.size = size;
   st.tiltEnabled = interactive && card !== null && size !== 'lane';
 
-  btn.className = `card m-card m-card--${size}`;
   motionEngine.cancelElement(btn);
   btn.style.visibility = 'visible';
   btn.style.opacity = '';
-  if (selected) btn.classList.add('m-card--selected');
-  if (dualUseSelected) btn.classList.add('m-card--dual-use');
-  if (dimmed) btn.classList.add('m-card--dimmed');
+
+  // Update classes in-place via classList (never wipes unrelated transient classes)
+  btn.classList.add('card', 'm-card');
+  btn.classList.toggle('m-card--hand', size === 'hand');
+  btn.classList.toggle('m-card--lane', size === 'lane');
+  btn.classList.toggle('m-card--draft', size === 'draft');
+  btn.classList.toggle('m-card--inspect', size === 'inspect');
+  btn.classList.toggle('m-card--selected', selected);
+  btn.classList.toggle('m-card--dual-use', dualUseSelected);
+  btn.classList.toggle('m-card--dimmed', dimmed);
+  btn.setAttribute('aria-selected', selected ? 'true' : 'false');
 
   btn.disabled = !interactive;
   if (!interactive) {
@@ -166,40 +318,59 @@ export function updateCardElement(btn: HTMLButtonElement, options: CardElementOp
     btn.style.transform = '';
   }
 
-  btn.replaceChildren();
+  // Compute immutable face signature: if unchanged, preserve existing DOM & SVG (zero flicker / shine never restarts!)
+  const deployCost = card !== null ? getDeployCost(card) : 0;
+  const faceKey =
+    card === null
+      ? 'back'
+      : `${card.id}|${card.kind}|${card.house ?? ''}|${card.value}|${deployCost}|${faceDown && showFaceDownBadge ? 1 : 0}`;
 
   if (card === null) {
     btn.classList.add('m-card--back');
+    btn.classList.remove('m-card--alba', 'm-card--zenit', 'm-card--tramonto', 'm-card--notte', 'm-card--gold', 'm-card--holo');
     btn.setAttribute('data-face-down', 'true');
     btn.setAttribute('aria-label', 'Carta coperta');
+  } else {
+    btn.classList.remove('m-card--back');
+    btn.classList.toggle('m-card--alba', card.house === 'alba');
+    btn.classList.toggle('m-card--zenit', card.house === 'zenit');
+    btn.classList.toggle('m-card--tramonto', card.house === 'tramonto');
+    btn.classList.toggle('m-card--notte', card.house === 'notte');
+    btn.classList.toggle('m-card--gold', card.kind === 'black_market');
+    btn.classList.toggle('m-card--holo', card.kind === 'jolly_eco' || card.kind === 'jolly_ladro');
+
+    if (card.house !== null) {
+      btn.setAttribute('data-house', card.house);
+    } else {
+      btn.removeAttribute('data-house');
+    }
+    if (card.kind === 'jolly_eco' || card.kind === 'jolly_ladro') {
+      btn.setAttribute('data-jolly', card.kind);
+    } else {
+      btn.removeAttribute('data-jolly');
+    }
+    if (faceDown) {
+      btn.setAttribute('data-face-down', 'true');
+    } else {
+      btn.removeAttribute('data-face-down');
+    }
+    btn.setAttribute('aria-label', describeCardItalian(card, faceDown));
+  }
+
+  if (btn.dataset.renderedFaceKey === faceKey && btn.childElementCount > 0) {
+    return;
+  }
+  btn.dataset.renderedFaceKey = faceKey;
+
+  btn.replaceChildren();
+
+  if (card === null) {
     const face = document.createElement('div');
     face.className = 'face face--back';
     face.append(createSundialBackSvg());
     btn.append(face);
     return;
   }
-
-  if (card.house !== null) {
-    btn.setAttribute('data-house', card.house);
-    btn.classList.add(`m-card--${card.house}`);
-  } else {
-    btn.removeAttribute('data-house');
-  }
-
-  if (card.kind === 'black_market') {
-    btn.classList.add('m-card--gold');
-  } else if (card.kind === 'jolly_eco' || card.kind === 'jolly_ladro') {
-    btn.classList.add('m-card--holo');
-    btn.setAttribute('data-jolly', card.kind);
-  }
-
-  if (faceDown) {
-    btn.setAttribute('data-face-down', 'true');
-  } else {
-    btn.removeAttribute('data-face-down');
-  }
-
-  btn.setAttribute('aria-label', describeCardItalian(card, faceDown));
 
   // Prototype DOM: .face (full-bleed SVG art + shine sweep) + <b> value + <small> house name
   const face = document.createElement('div');
@@ -226,7 +397,6 @@ export function updateCardElement(btn: HTMLButtonElement, options: CardElementOp
   btn.append(labelEl);
 
   // Top-right cost pill shown only when deploy cost > 0
-  const deployCost = getDeployCost(card);
   if (deployCost > 0) {
     const costEl = document.createElement('span');
     costEl.className = 'm-card__cost tabular';
