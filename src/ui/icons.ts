@@ -14,6 +14,7 @@ export type UiIconName =
   | 'cards'
   | 'coin'
   | 'bot'
+  | 'friends'
   | 'user'
   | 'sound'
   | 'vibrate'
@@ -119,6 +120,14 @@ export function createUiIconSvg(name: UiIconName, size = 20): SVGSVGElement {
       svg.append(
         svgEl('rect', { x: 4.5, y: 7.5, width: 15, height: 11, rx: 3, ...UNIFORM_STROKE }),
         svgEl('path', { d: 'M12 4v3.5M9.5 13h.01M14.5 13h.01', ...UNIFORM_STROKE }),
+      );
+      break;
+    case 'friends':
+      svg.append(
+        svgEl('circle', { cx: 9, cy: 9, r: 3, ...UNIFORM_STROKE }),
+        svgEl('path', { d: 'M4 19c.8-2.6 2.8-3.8 5-3.8s4.2 1.2 5 3.8', ...UNIFORM_STROKE }),
+        svgEl('circle', { cx: 16.5, cy: 9.5, r: 2.3, ...UNIFORM_STROKE }),
+        svgEl('path', { d: 'M15.8 15.4c2 .4 3.5 1.5 4.2 3.6', ...UNIFORM_STROKE }),
       );
       break;
     case 'user':

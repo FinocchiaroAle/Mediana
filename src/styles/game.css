@@ -97,6 +97,21 @@
   max-width: 280px;
 }
 
+@media (max-height: 670px) {
+  .home-screen {
+    padding-top: max(var(--space-2), env(safe-area-inset-top));
+    padding-bottom: max(var(--space-2), env(safe-area-inset-bottom));
+    gap: var(--space-2);
+  }
+  .home-hero {
+    min-height: 110px;
+    gap: var(--space-2);
+  }
+  .home-fan-showcase {
+    height: 112px;
+  }
+}
+
 .home-actions {
   display: flex;
   flex-direction: column;
@@ -586,5 +601,20 @@
   font-weight: 700;
   box-shadow: var(--shadow-lift);
   z-index: 70;
+  pointer-events: none;
   white-space: nowrap;
+}
+
+.home-screen ~ .micro-toast {
+  bottom: 92px;
+}
+
+.home-screen:has(.home-fan-showcase) ~ .micro-toast {
+  top: 68px;
+  bottom: auto;
+}
+
+.sheet-backdrop ~ .micro-toast {
+  top: max(var(--space-2), env(safe-area-inset-top));
+  bottom: auto;
 }

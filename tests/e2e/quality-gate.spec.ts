@@ -208,6 +208,18 @@ async function advanceThroughDraftAndBlackMarket(page: Page): Promise<void> {
   }
 }
 
+async function enterGuestHome(page: Page): Promise<void> {
+  const splash = page.getByTestId('splash-screen');
+  if (await splash.isVisible().catch(() => false)) {
+    await splash.click();
+  }
+  const welcome = page.getByTestId('welcome-screen');
+  if (await welcome.isVisible().catch(() => false)) {
+    await page.getByTestId('welcome-guest-btn').click();
+  }
+  await expect(page.getByTestId('home-screen')).toBeVisible();
+}
+
 test.describe('Meridiana — Fase 1 Quality Gate', () => {
   for (const vp of VIEWPORTS) {
     test(`Lab visual & controls pass integrity across ${vp.width}x${vp.height}`, async ({ page }) => {
@@ -248,7 +260,7 @@ test.describe('Meridiana — Fase 1 Quality Gate', () => {
       await page.getByTestId('lab-theme-oceano').click();
       await expect(page.locator('html')).toHaveAttribute('data-theme', 'oceano');
       await page.getByTestId('lab-open-match-btn').click();
-      await expect(page.getByTestId('home-screen')).toBeVisible();
+      await enterGuestHome(page);
 
       expect(errors).toEqual([]);
     });
@@ -265,13 +277,15 @@ test.describe('Meridiana — Fase 1 Quality Gate', () => {
 
       await page.setViewportSize(vp);
       await page.goto('./', { waitUntil: 'networkidle' });
-      await expect(page.getByTestId('home-screen')).toBeVisible();
+      await enterGuestHome(page);
       await auditLayout(page);
 
       // Verify bottom tabs & back to Home
       await page.getByTestId('nav-tab-friends').click();
-      await expect(page.getByTestId('tab-back-home-btn')).toBeVisible();
-      await page.getByTestId('tab-back-home-btn').click();
+      await expect(page.getByTestId('friends-view')).toBeVisible();
+      await page.getByTestId('nav-tab-profile').click();
+      await expect(page.getByTestId('profile-view')).toBeVisible();
+      await page.getByTestId('nav-tab-home').click();
       await expect(page.getByTestId('play-btn')).toBeVisible();
 
       // Open New Game -> start 2p
@@ -295,6 +309,7 @@ test.describe('Meridiana — Fase 1 Quality Gate', () => {
       await page.getByTestId('primary-cta-btn').click();
       await advanceThroughDraftAndBlackMarket(page);
       await expect(page.getByTestId('phase-indicator')).toHaveText('Schiera');
+      await page.waitForTimeout(440);
       await auditLayout(page);
 
       // Assert horizontal lane min-height >= 118px on 360x640

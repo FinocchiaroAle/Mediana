@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 describe('M0 repository foundation', () => {
-  it('enforces zero runtime dependencies in package.json', () => {
+  it('enforces strict runtime dependency policy (only optional @supabase/supabase-js)', () => {
     const raw = readFileSync(resolve(process.cwd(), 'package.json'), 'utf8');
     const pkg = JSON.parse(raw) as {
       name?: string;
@@ -13,7 +13,8 @@ describe('M0 repository foundation', () => {
 
     expect(pkg.name).toBe('meridiana');
     expect(pkg.type).toBe('module');
-    expect(pkg.dependencies).toBeUndefined();
+    const deps = Object.keys(pkg.dependencies ?? {});
+    expect(deps.every((d) => d === '@supabase/supabase-js')).toBe(true);
   });
 
   it('configures Italian mobile-first shell in index.html', () => {

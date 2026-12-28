@@ -9,6 +9,8 @@ import type {
   RelicId,
 } from '../engine/types.ts';
 import type { AllModeStats, SetupConfigSelection, UserSettings } from '../storage/store.ts';
+import { animateScoreRollup } from '../motion/choreographies.ts';
+import { createGeometricAvatarSvg, DEFAULT_AVATAR, type AvatarConfig } from './avatar.ts';
 import { createCardElement } from './cardComponent.ts';
 import { createPokerChipStack } from './chips.ts';
 import {
@@ -180,6 +182,9 @@ const SHOWCASE_CARDS: readonly Card[] = [
 
 export function renderHomeScreen(cb: {
   readonly activeTab: HomeTab;
+  readonly displayName?: string;
+  readonly avatar?: AvatarConfig;
+  readonly pendingRequestsCount?: number;
   readonly hasSavedMatch: boolean;
   readonly savedSubtitle: string | null;
   readonly onContinue: () => void;
@@ -187,6 +192,8 @@ export function renderHomeScreen(cb: {
   readonly onOpenTutorial: () => void;
   readonly onOpenSettings: () => void;
   readonly onSelectTab: (tab: HomeTab) => void;
+  readonly renderProfileBody?: () => HTMLElement;
+  readonly renderFriendsBody?: () => HTMLElement;
 }): HTMLElement {
   const screen = document.createElement('div');
   screen.className = 'screen home-screen';
@@ -195,13 +202,16 @@ export function renderHomeScreen(cb: {
   const header = document.createElement('header');
   header.className = 'home-header';
 
-  const brand = document.createElement('div');
-  brand.className = 'home-brand';
-  brand.append(createUiIconSvg('sun', 28));
-  const title = document.createElement('h1');
-  title.className = 'brand-title';
-  title.textContent = 'Meridiana';
-  brand.append(title);
+  const profilePill = document.createElement('button');
+  profilePill.type = 'button';
+  profilePill.className = 'home-profile-pill';
+  profilePill.setAttribute('data-testid', 'home-profile-pill');
+  profilePill.setAttribute('aria-label', 'Apri profilo');
+  profilePill.append(
+    createGeometricAvatarSvg(cb.avatar ?? DEFAULT_AVATAR, 32),
+    document.createTextNode(cb.displayName ?? 'Ospite'),
+  );
+  profilePill.addEventListener('click', () => cb.onSelectTab('profile'));
 
   const settingsBtn = document.createElement('button');
   settingsBtn.type = 'button';
@@ -211,12 +221,20 @@ export function renderHomeScreen(cb: {
   settingsBtn.append(createUiIconSvg('settings', 20));
   settingsBtn.addEventListener('click', cb.onOpenSettings);
 
-  header.append(brand, settingsBtn);
+  header.append(profilePill, settingsBtn);
 
   const hero = document.createElement('main');
   hero.className = 'home-hero';
 
   if (cb.activeTab === 'home') {
+    const brandCenter = document.createElement('div');
+    brandCenter.className = 'home-brand';
+    brandCenter.append(createUiIconSvg('sun', 28));
+    const title = document.createElement('h1');
+    title.className = 'brand-title';
+    title.textContent = 'Meridiana';
+    brandCenter.append(title);
+
     const showcase = document.createElement('div');
     showcase.className = 'home-fan-showcase';
     showcase.setAttribute('aria-hidden', 'true');
@@ -229,7 +247,15 @@ export function renderHomeScreen(cb: {
     const tagline = document.createElement('p');
     tagline.className = 'home-tagline';
     tagline.textContent = 'Scegli le carte, controlla le fasce, punta le tue fiche.';
-    hero.append(showcase, tagline);
+    hero.append(brandCenter, showcase, tagline);
+  } else if (cb.activeTab === 'profile' && cb.renderProfileBody !== undefined) {
+    hero.style.justifyContent = 'flex-start';
+    hero.style.overflowY = 'auto';
+    hero.append(cb.renderProfileBody());
+  } else if (cb.activeTab === 'friends' && cb.renderFriendsBody !== undefined) {
+    hero.style.justifyContent = 'flex-start';
+    hero.style.overflowY = 'auto';
+    hero.append(cb.renderFriendsBody());
   } else {
     const box = document.createElement('div');
     box.className = 'info-box';
@@ -239,8 +265,8 @@ export function renderHomeScreen(cb: {
     const desc = document.createElement('span');
     desc.textContent =
       cb.activeTab === 'profile'
-        ? 'I dati e le vittorie vengono salvati sul dispositivo. Account e medaglie arriveranno nella Fase 3.'
-        : 'La lista amici e le classifiche fra amici arriveranno nella Fase 4.';
+        ? 'I dati e le vittorie vengono salvati sul dispositivo.'
+        : 'Cerca amici per nome utente o codice amico.';
     const backBtn = document.createElement('button');
     backBtn.type = 'button';
     backBtn.className = 'btn btn--primary btn--full';
@@ -307,9 +333,9 @@ export function renderHomeScreen(cb: {
   bottomNav.setAttribute('aria-label', 'Menu principale');
   bottomNav.setAttribute('data-testid', 'home-bottom-nav');
 
-  const tabs: readonly { readonly id: HomeTab; readonly label: string; readonly icon: 'home' | 'user' | 'bot' }[] = [
+  const tabs: readonly { readonly id: HomeTab; readonly label: string; readonly icon: 'home' | 'user' | 'friends' }[] = [
     { id: 'home', label: 'Home', icon: 'home' },
-    { id: 'friends', label: 'Amici', icon: 'bot' },
+    { id: 'friends', label: 'Amici', icon: 'friends' },
     { id: 'profile', label: 'Profilo', icon: 'user' },
   ];
   for (const t of tabs) {
@@ -319,6 +345,13 @@ export function renderHomeScreen(cb: {
     b.setAttribute('data-testid', `nav-tab-${t.id}`);
     b.setAttribute('aria-current', cb.activeTab === t.id ? 'page' : 'false');
     b.append(createUiIconSvg(t.icon, 18), document.createTextNode(t.label));
+    if (t.id === 'friends' && (cb.pendingRequestsCount ?? 0) > 0) {
+      const badge = document.createElement('span');
+      badge.className = 'nav-badge tabular';
+      badge.setAttribute('data-testid', 'friends-pending-badge');
+      badge.textContent = String(cb.pendingRequestsCount);
+      b.append(badge);
+    }
     b.addEventListener('click', () => cb.onSelectTab(t.id));
     bottomNav.append(b);
   }
@@ -1089,11 +1122,15 @@ export function renderGuideSheet(onClose: () => void): HTMLElement {
 
 export function renderSettingsSheet(options: {
   readonly settings: UserSettings;
+  readonly musicEnabled: boolean;
   readonly stats: AllModeStats;
+  readonly accountSummary?: string;
   readonly onTheme: (id: ThemeId) => void;
+  readonly onToggleMusic: () => void;
   readonly onToggleSound: () => void;
   readonly onToggleHaptics: () => void;
   readonly onToggleReducedMotion: () => void;
+  readonly onOpenAccount?: () => void;
   readonly onResetStats: () => void;
   readonly onClose: () => void;
 }): HTMLElement {
@@ -1177,28 +1214,27 @@ export function renderSettingsSheet(options: {
   };
 
   wrap.append(
+    makeSwitchRow('Musica ambiente', 'Accordi caldi in sottofondo', options.musicEnabled, 'toggle-music-btn', options.onToggleMusic),
     makeSwitchRow('Effetti audio', 'Suoni tattili Web Audio', options.settings.soundEnabled, 'toggle-sound-btn', options.onToggleSound),
     makeSwitchRow('Vibrazione', 'Feedback aptico sui tocchi', options.settings.hapticsEnabled, 'toggle-haptics-btn', options.onToggleHaptics),
     makeSwitchRow('Animazioni ridotte', 'Dissolvenze brevi essenziali', options.settings.reducedMotion, 'toggle-motion-btn', options.onToggleReducedMotion),
   );
 
-  const stLbl = document.createElement('p');
-  stLbl.className = 'section-label';
-  stLbl.textContent = 'Statistiche locali';
-  const stGrid = document.createElement('div');
-  stGrid.className = 'stats-grid tabular';
-  (['solitaire', '2p', '3p', '4p'] as const).forEach((m) => {
-    const st = options.stats[m];
-    const box = document.createElement('div');
-    box.className = 'info-box';
-    const t = document.createElement('strong');
-    t.textContent = MODE_LABELS[m];
-    const s = document.createElement('span');
-    s.textContent = `${st.won}/${st.played} vinte · Top ${st.bestSigilli}`;
-    box.append(t, s);
-    stGrid.append(box);
-  });
-  wrap.append(stLbl, stGrid);
+  if (options.onOpenAccount !== undefined) {
+    const accBtn = document.createElement('button');
+    accBtn.type = 'button';
+    accBtn.className = 'btn btn--ghost btn--full';
+    accBtn.setAttribute('data-testid', 'settings-account-btn');
+    accBtn.append(createUiIconSvg('user', 18), document.createTextNode(`Account · ${options.accountSummary ?? 'Ospite'}`));
+    accBtn.addEventListener('click', options.onOpenAccount);
+    wrap.append(accBtn);
+  }
+
+  const verBox = document.createElement('p');
+  verBox.className = 'sheet-subtitle tabular';
+  verBox.style.textAlign = 'center';
+  verBox.textContent = 'Meridiana · Versione 1.1.0';
+  wrap.append(verBox);
 
   return buildBottomSheet({
     title: 'Impostazioni',
@@ -1332,11 +1368,23 @@ export function renderLaneInspectorSheet(
   });
 }
 
+export interface GameOverRewardSummary {
+  readonly xpGained: number;
+  readonly level: number;
+  readonly newlyUnlockedLabels: readonly string[];
+}
+
 export function renderGameOverSheet(
   view: PublicGameView,
   onRematch: () => void,
   onHome: () => void,
+  rewardSummary?: GameOverRewardSummary | null,
 ): HTMLElement {
+  const wrap = document.createElement('div');
+  wrap.style.display = 'flex';
+  wrap.style.flexDirection = 'column';
+  wrap.style.gap = 'var(--space-2)';
+
   const list = document.createElement('ul');
   list.className = 'standings-list tabular';
   const sorted = view.players.slice().sort((a, b) =>
@@ -1349,9 +1397,30 @@ export function renderGameOverSheet(
     const left = document.createElement('span');
     left.textContent = p.name;
     const right = document.createElement('span');
-    right.textContent = `${p.sigilli} Sigilli · ${p.vex} Vex`;
+    const sigNum = document.createElement('strong');
+    sigNum.textContent = '0';
+    animateScoreRollup(sigNum, p.sigilli, 380);
+    const vexNum = document.createElement('span');
+    vexNum.textContent = '0';
+    animateScoreRollup(vexNum, p.vex, 380);
+    right.append(sigNum, document.createTextNode(' Sigilli · '), vexNum, document.createTextNode(' Vex'));
     li.append(left, right);
     list.append(li);
+  }
+  wrap.append(list);
+
+  if (rewardSummary !== undefined && rewardSummary !== null) {
+    const xpBox = document.createElement('div');
+    xpBox.className = 'info-box';
+    const xpTop = document.createElement('strong');
+    xpTop.textContent = `+${rewardSummary.xpGained} Esperienza · Livello ${rewardSummary.level}`;
+    xpBox.append(xpTop);
+    if (rewardSummary.newlyUnlockedLabels.length > 0) {
+      const med = document.createElement('span');
+      med.textContent = `Obiettivi sbloccati: ${rewardSummary.newlyUnlockedLabels.join(', ')}`;
+      xpBox.append(med);
+    }
+    wrap.append(xpBox);
   }
 
   let headline = 'Partita conclusa';
@@ -1373,7 +1442,7 @@ export function renderGameOverSheet(
     testId: 'gameover-sheet',
     center: true,
     dismissible: false,
-    content: list,
+    content: wrap,
     secondary: { label: 'Home', testId: 'gameover-home-btn', variant: 'ghost', onClick: onHome },
     primary: { label: 'Rivincita', testId: 'new-game-btn', variant: 'primary', onClick: onRematch },
   });

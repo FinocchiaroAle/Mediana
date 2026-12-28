@@ -3,13 +3,77 @@
 class SoundSynth {
   private ctx: AudioContext | null = null;
   private enabled = true;
+  private musicEnabled = false;
+  private musicTimerId: number | null = null;
+  private musicStep = 0;
 
   public setEnabled(enabled: boolean): void {
     this.enabled = enabled;
+    if (!enabled) this.stopMusicLoop();
+    else if (this.musicEnabled) this.startMusicLoop();
   }
 
   public isEnabled(): boolean {
     return this.enabled;
+  }
+
+  public setMusicEnabled(enabled: boolean): void {
+    this.musicEnabled = enabled;
+    if (enabled && this.enabled) this.startMusicLoop();
+    else this.stopMusicLoop();
+  }
+
+  public isMusicEnabled(): boolean {
+    return this.musicEnabled;
+  }
+
+  /** Starts a quiet warm sundial harmonic pad loop (Web Audio only, zero MP3 assets). */
+  public unlockAmbientFromGesture(): void {
+    if (this.enabled && this.musicEnabled && this.musicTimerId === null) {
+      this.startMusicLoop();
+    }
+  }
+
+  private startMusicLoop(): void {
+    if (typeof window === 'undefined' || this.musicTimerId !== null) return;
+    const progression = [
+      [220, 277.18, 329.63], // A minor-ish / warm
+      [196, 246.94, 293.66],
+      [174.61, 220, 261.63],
+      [196, 246.94, 329.63],
+    ];
+    const playChord = () => {
+      if (!this.enabled || !this.musicEnabled) return;
+      const ctx = this.getContext();
+      if (ctx === null || ctx.state !== 'running') return;
+      const notes = progression[this.musicStep % progression.length]!;
+      this.musicStep += 1;
+      notes.forEach((f, idx) => {
+        try {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = idx === 0 ? 'sine' : 'triangle';
+          osc.frequency.setValueAtTime(f, ctx.currentTime);
+          gain.gain.setValueAtTime(0.0005, ctx.currentTime);
+          gain.gain.linearRampToValueAtTime(0.011, ctx.currentTime + 0.65);
+          gain.gain.exponentialRampToValueAtTime(0.0005, ctx.currentTime + 2.8);
+          osc.connect(gain).connect(ctx.destination);
+          osc.start(ctx.currentTime + idx * 0.08);
+          osc.stop(ctx.currentTime + 2.9);
+        } catch {
+          // Ignore blocked audio context
+        }
+      });
+    };
+    this.musicTimerId = window.setInterval(playChord, 3000);
+    window.setTimeout(playChord, 60);
+  }
+
+  private stopMusicLoop(): void {
+    if (this.musicTimerId !== null && typeof window !== 'undefined') {
+      window.clearInterval(this.musicTimerId);
+      this.musicTimerId = null;
+    }
   }
 
   private jitter(spread = 0.04): number {

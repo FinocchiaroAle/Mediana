@@ -53,6 +53,16 @@ function spawnParticleBurst(
   }
 }
 
+/** 0. Cambio schermata / tab (280ms opacity morph preserving exact >=48px & viewport bounds). */
+export function playScreenTransition(el: HTMLElement | null): void {
+  if (el === null || typeof el.animate !== 'function') return;
+  const dur = isReducedMotionActive() ? 100 : 280;
+  el.animate([{ opacity: 0.15 }, { opacity: 1 }], {
+    duration: dur,
+    easing: 'cubic-bezier(0.23, 1, 0.32, 1)',
+  });
+}
+
 /** 1. Distribuzione: cards fly from deck origin sequentially with shrinking non-uniform stagger + spin. */
 export function playDealSequence(cardElements: readonly HTMLElement[], deckOriginEl?: HTMLElement | null): void {
   if (isReducedMotionActive() || cardElements.length === 0) return;

@@ -18,7 +18,11 @@ export const STORAGE_KEYS = {
   settings: 'meridiana:settings',
   stats: 'meridiana:stats',
   unlocks: 'meridiana:unlocks',
+  music: 'meridiana:music_enabled',
+  sessionMode: 'meridiana:session_mode',
 } as const;
+
+export type SessionMode = 'guest' | 'account' | null;
 
 export interface UserSettings {
   readonly theme: ThemeId;
@@ -325,6 +329,40 @@ export function clearActiveMatch(storage?: Storage): void {
   }
   try {
     s.removeItem(STORAGE_KEYS.activeMatch);
+  } catch {
+    // Ignore
+  }
+}
+
+export function loadMusicEnabled(storage?: Storage): boolean {
+  const s = resolveStorage(storage);
+  if (s === null) return false;
+  return s.getItem(STORAGE_KEYS.music) === 'true';
+}
+
+export function saveMusicEnabled(enabled: boolean, storage?: Storage): void {
+  const s = resolveStorage(storage);
+  if (s === null) return;
+  try {
+    s.setItem(STORAGE_KEYS.music, enabled ? 'true' : 'false');
+  } catch {
+    // Ignore
+  }
+}
+
+export function loadSessionMode(storage?: Storage): SessionMode {
+  const s = resolveStorage(storage);
+  if (s === null) return null;
+  const v = s.getItem(STORAGE_KEYS.sessionMode);
+  return v === 'guest' || v === 'account' ? v : null;
+}
+
+export function saveSessionMode(mode: SessionMode, storage?: Storage): void {
+  const s = resolveStorage(storage);
+  if (s === null) return;
+  try {
+    if (mode === null) s.removeItem(STORAGE_KEYS.sessionMode);
+    else s.setItem(STORAGE_KEYS.sessionMode, mode);
   } catch {
     // Ignore
   }
