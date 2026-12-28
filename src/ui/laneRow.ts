@@ -82,7 +82,7 @@ function makeEmptySlot(
   if (el instanceof HTMLButtonElement) {
     el.type = 'button';
     el.setAttribute('aria-label', 'Spazio libero nella fascia');
-    el.onclick = onClick;
+    el.onclick = onClick ?? null;
   }
   el.className = `lane-slot${isOpponent ? ' lane-slot--opp' : ''}${
     isDropHighlight ? ' lane-slot--highlight' : ''
@@ -204,10 +204,7 @@ export function renderHorizontalLaneRow(
       if (pc === undefined) {
         oppSlots.append(makeEmptySlot(false, true));
       } else {
-        const revealedCard = revealBd?.playerScores
-          .find((ps) => ps.playerId === opp.id)
-          ?.cards.find((_, idx) => idx === s);
-        const shown = revealedCard ?? pc.card;
+        const shown = pc.card;
         const canPeek = input.lanternaMode && shown === null;
         const canSwap = input.scambioMode && input.scambioOwn !== null && shown !== null;
         const cardBtn = shown !== null ? cb.getCardNode(shown) : document.createElement('button');

@@ -42,7 +42,7 @@ body.is-lab-mode {
   max-width: var(--shell-max-w);
   height: 100dvh;
   margin: var(--space-0) auto;
-  background-color: var(--bg);
+  background-color: transparent;
   overflow: hidden;
   display: flex;
   flex-direction: column;
