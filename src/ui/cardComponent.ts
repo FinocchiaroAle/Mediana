@@ -1,5 +1,6 @@
 import { getDeployCost } from '../engine/constants.ts';
 import type { Card } from '../engine/types.ts';
+import { motionEngine } from '../motion/motionEngine.ts';
 import { createCardCenterArtSvg, createSundialBackSvg } from './cardArt.ts';
 import { HOUSE_LABELS, HOUSE_POWERS, describeCardItalian } from './i18n.ts';
 import { createHouseGlyphSvg } from './icons.ts';
@@ -39,6 +40,9 @@ export function updateCardElement(btn: HTMLButtonElement, options: CardElementOp
   } = options;
 
   btn.className = `m-card m-card--${size}`;
+  motionEngine.cancelElement(btn);
+  btn.style.transform = '';
+  btn.style.opacity = '';
   if (selected) btn.classList.add('m-card--selected');
   if (dualUseSelected) btn.classList.add('m-card--dual-use');
   if (dimmed) btn.classList.add('m-card--dimmed');

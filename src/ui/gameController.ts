@@ -1036,21 +1036,40 @@ export class MeridianaApp {
       goalChip.className = 'opp-chip tabular';
       goalChip.textContent = `Obiettivo ${viewer.sigilli}/${view.solitaireGoal}`;
       oppWrap.append(goalChip);
+    } else if (opponents.length === 1) {
+      const opp = opponents[0]!;
+      const chip = document.createElement('span');
+      chip.className = `opp-chip tabular${opp.id === view.activePlayerId ? ' opp-chip--active' : ''}`;
+      chip.setAttribute('data-testid', `opponent-chip-${opp.id}`);
+
+      const n = document.createElement('span');
+      n.className = 'opp-chip__name';
+      n.textContent = opp.name;
+
+      const sStat = document.createElement('span');
+      sStat.className = 'opp-chip__stat';
+      sStat.setAttribute('aria-label', `${opp.sigilli} Sigilli`);
+      sStat.append(createUiIconSvg('sigillo', 13), document.createTextNode(String(opp.sigilli)));
+
+      const vStat = document.createElement('span');
+      vStat.className = 'opp-chip__stat';
+      vStat.setAttribute('aria-label', `${opp.vex} Vex`);
+      vStat.append(createUiIconSvg('coin', 13), document.createTextNode(String(opp.vex)));
+
+      chip.append(n, sStat, vStat);
+      oppWrap.append(chip);
     } else {
-      for (const opp of opponents) {
-        const chip = document.createElement('span');
-        chip.className = `opp-chip tabular${opp.id === view.activePlayerId ? ' opp-chip--active' : ''}`;
-        chip.setAttribute('data-testid', `opponent-chip-${opp.id}`);
-        const n = document.createElement('span');
-        n.className = 'opp-chip__name';
-        n.textContent =
-          opponents.length >= 2 ? opp.name.replace('Giocatore ', 'G').replace('IA ', 'IA') : opp.name;
-        const m = document.createElement('span');
-        m.textContent =
-          opponents.length >= 3 ? `${opp.sigilli}·${opp.vex}V` : `${opp.sigilli}S·${opp.vex}V`;
-        chip.append(n, m);
-        oppWrap.append(chip);
-      }
+      const activeOpp = opponents.find((o) => o.id === view.activePlayerId);
+      const chip = document.createElement('span');
+      chip.className = `opp-chip tabular${activeOpp !== undefined ? ' opp-chip--active' : ''}`;
+      chip.setAttribute('data-testid', 'opponent-chip-summary');
+      chip.append(
+        createUiIconSvg('bot', 14),
+        document.createTextNode(
+          activeOpp !== undefined ? `Turno: ${activeOpp.name}` : `${opponents.length} avversari`,
+        ),
+      );
+      oppWrap.append(chip);
     }
 
     infoWrap.append(turnRow, oppWrap);

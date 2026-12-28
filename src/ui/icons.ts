@@ -12,6 +12,7 @@ export type UiIconName =
   | 'check'
   | 'sigillo'
   | 'cards'
+  | 'coin'
   | 'bot'
   | 'user'
   | 'sound'
@@ -106,6 +107,12 @@ export function createUiIconSvg(name: UiIconName, size = 20): SVGSVGElement {
       svg.append(
         svgEl('rect', { x: 4.5, y: 6.5, width: 10.5, height: 14, rx: 2, ...UNIFORM_STROKE }),
         svgEl('path', { d: 'M9 3.5h8.5a2 2 0 0 1 2 2v12', ...UNIFORM_STROKE }),
+      );
+      break;
+    case 'coin':
+      svg.append(
+        svgEl('circle', { cx: 12, cy: 12, r: 8.5, ...UNIFORM_STROKE }),
+        svgEl('circle', { cx: 12, cy: 12, r: 4, ...UNIFORM_STROKE }),
       );
       break;
     case 'bot':

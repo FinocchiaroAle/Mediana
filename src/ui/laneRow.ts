@@ -230,30 +230,16 @@ export function renderHorizontalLaneRow(
     }
     tracks.append(oppSlots);
   } else {
-    // 3p or 4p: compact non-overlapping opponent pills + tap-to-expand indicator in 4p
+    // 3p or 4p: single-line non-wrapping opponent totals above the player's self slots
     const multiOpp = document.createElement('div');
     multiOpp.className = 'lane-multi-opp';
     for (const opp of opponents) {
       const f = computeVisiblePlayerForce(lane, opp.id, view.players);
-      const cnt = (lane.slotsByPlayer[opp.id] ?? []).length;
       const chip = document.createElement('span');
-      chip.className = 'pill tabular';
+      chip.className = 'lane-multi-opp__item tabular';
       const shortName = opp.name.replace('Giocatore ', 'G').replace('IA ', 'IA');
-      chip.textContent = `${shortName}: ${f} (${cnt})`;
+      chip.textContent = `${shortName} ${f}`;
       multiOpp.append(chip);
-    }
-    if (view.laneCount === 4) {
-      const expBtn = document.createElement('button');
-      expBtn.type = 'button';
-      expBtn.className = 'icon-btn lane-expand-btn';
-      expBtn.setAttribute('data-testid', `expand-lane-${lane.index}`);
-      expBtn.setAttribute('aria-label', `Espandi Fascia ${lane.index + 1}`);
-      expBtn.append(createUiIconSvg('expand', 16));
-      expBtn.onclick = (e) => {
-        e.stopPropagation();
-        cb.onExpand4pLane(lane.index);
-      };
-      multiOpp.append(expBtn);
     }
     tracks.append(multiOpp);
   }
@@ -345,7 +331,21 @@ export function renderHorizontalLaneRow(
     rightCol.append(dbl);
   }
 
-  row.append(tracks, rightCol);
+  if (view.laneCount === 4) {
+    const expBtn = document.createElement('button');
+    expBtn.type = 'button';
+    expBtn.className = 'icon-btn lane-expand-btn';
+    expBtn.setAttribute('data-testid', `expand-lane-${lane.index}`);
+    expBtn.setAttribute('aria-label', `Espandi Fascia ${lane.index + 1}`);
+    expBtn.append(createUiIconSvg('expand', 16));
+    expBtn.onclick = (e) => {
+      e.stopPropagation();
+      cb.onExpand4pLane(lane.index);
+    };
+    row.append(tracks, rightCol, expBtn);
+  } else {
+    row.append(tracks, rightCol);
+  }
 
   if (canDropOnLane) {
     row.onclick = () => cb.onTapLane(lane.index);

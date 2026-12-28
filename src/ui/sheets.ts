@@ -626,9 +626,8 @@ export function renderDraftSheet(
     }
     rowsWrap.append(rowEl);
   }
-  wrap.append(rowsWrap);
 
-  // Visible compact current hand inside Draft so player sees synergies
+  // Visible compact current hand pinned at top inside Draft so player always sees synergies
   const handBox = document.createElement('div');
   handBox.className = 'draft-hand-preview';
   const handTitle = document.createElement('span');
@@ -650,7 +649,7 @@ export function renderDraftSheet(
     }
   }
   handBox.append(handTitle, handStrip);
-  wrap.append(handBox);
+  wrap.append(handBox, rowsWrap);
 
   return buildBottomSheet({
     title: `Draft · Turno ${view.ora}/${view.totalOre}`,

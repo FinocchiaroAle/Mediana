@@ -42,12 +42,12 @@ export function computeHandFanGeometry(
     const norm = mid === 0 ? 0 : offset / mid;
 
     let leftPx = startLeft + i * step;
-    // Symmetric neighbor parting when one card is selected so top-left corner numerals stay clear
+    // Asymmetric neighbor parting (right neighbor cleared extra for top-left 2-digit corner numerals)
     if (selectedIndex !== null && count >= 3 && i !== selectedIndex) {
       const dist = i - selectedIndex;
-      const push = dist < 0 ? -10 : 10;
-      const falloff = Math.max(0.35, 1 - (Math.abs(dist) - 1) * 0.3);
-      leftPx += push * falloff;
+      const basePush = count >= 6 ? (dist > 0 ? 18 : -11) : (dist > 0 ? 14 : -12);
+      const falloff = Math.max(0.35, 1 - (Math.abs(dist) - 1) * 0.28);
+      leftPx += basePush * falloff;
     }
     leftPx = Math.max(4, Math.min(safeWidth - cardW - 4, leftPx));
 

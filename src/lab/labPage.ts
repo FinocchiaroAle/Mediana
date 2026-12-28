@@ -481,7 +481,7 @@ export function mountLabPage(root: HTMLElement): void {
       dualUseSelectedIds: [],
       dualUseMode: false,
       interactive: true,
-      containerWidth: Math.min(480, vw) - 42,
+      containerWidth: Math.min(480, vw) - 74,
       cardW: vh >= 880 ? 76 : vh >= 760 ? 72 : 64,
       cardH: vh >= 880 ? 108 : vh >= 760 ? 102 : 92,
       testIdPrefix: 'lab-fan-card-',

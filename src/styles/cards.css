@@ -203,6 +203,11 @@
   font-size: 18px;
 }
 
+.m-card--lane .m-card__corner {
+  padding-left: 2px;
+  padding-top: 1px;
+}
+
 .m-card__glyph {
   display: inline-flex;
   margin-top: 1px;

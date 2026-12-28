@@ -17,9 +17,9 @@ interface SpringConfig {
 }
 
 const SPRING_CONFIGS: Readonly<Record<SpringPreset, SpringConfig>> = {
-  snappy: { stiffness: 520, damping: 32 },
-  soft: { stiffness: 240, damping: 24 },
-  juicy: { stiffness: 330, damping: 17 },
+  snappy: { stiffness: 520, damping: 36 },
+  soft: { stiffness: 250, damping: 31 },
+  juicy: { stiffness: 330, damping: 18 },
 };
 
 export interface SpringTransformOpts {
@@ -135,7 +135,7 @@ class MotionEngine {
       return;
     }
 
-    // Carry live motion if interrupting lower-or-equal priority task seamlessly
+    const hasExplicitFrom = opts.fromX !== undefined || opts.fromY !== undefined;
     const x0 = existing !== undefined && opts.fromX === undefined ? existing.x : (opts.fromX ?? 0);
     const y0 = existing !== undefined && opts.fromY === undefined ? existing.y : (opts.fromY ?? 0);
     const sx0 = existing !== undefined && opts.fromScale === undefined ? existing.scaleX : (opts.fromScale ?? 1);
@@ -144,7 +144,7 @@ class MotionEngine {
         ? existing.scaleY
         : (opts.fromScaleY ?? opts.fromScale ?? 1);
     const r0 = existing !== undefined && opts.fromRotate === undefined ? existing.rotate : (opts.fromRotate ?? 0);
-    const o0 = opts.fromOpacity ?? (existing !== undefined ? existing.opacity : 1);
+    const o0 = opts.fromOpacity ?? (hasExplicitFrom ? 1 : (existing !== undefined ? existing.opacity : 1));
 
     const task: ActiveSpringTask = {
       el,
@@ -156,11 +156,11 @@ class MotionEngine {
       scaleY: sy0,
       rotate: r0,
       opacity: o0,
-      vx: opts.velocityX ?? existing?.vx ?? 0,
-      vy: opts.velocityY ?? existing?.vy ?? 0,
-      vsx: existing?.vsx ?? 0,
-      vsy: existing?.vsy ?? 0,
-      vr: existing?.vr ?? 0,
+      vx: opts.velocityX ?? (hasExplicitFrom ? 0 : (existing?.vx ?? 0)),
+      vy: opts.velocityY ?? (hasExplicitFrom ? 0 : (existing?.vy ?? 0)),
+      vsx: hasExplicitFrom ? 0 : (existing?.vsx ?? 0),
+      vsy: hasExplicitFrom ? 0 : (existing?.vsy ?? 0),
+      vr: hasExplicitFrom ? 0 : (existing?.vr ?? 0),
       tx: opts.toX ?? 0,
       ty: opts.toY ?? 0,
       tsx: opts.toScale ?? 1,
