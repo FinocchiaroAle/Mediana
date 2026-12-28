@@ -20,11 +20,18 @@ async function precacheShell() {
   }
   const html = await htmlRes.text();
   const discovered = new Set();
-  const htmlRe = /(?:href|src)="(\.?\/?assets\/[^"]+)"/g;
+  const htmlRe = /(?:href|src)="([^"]*\/assets\/[^"]+|\.?\/?assets\/[^"]+)"/g;
   let match;
   while ((match = htmlRe.exec(html)) !== null) {
     const raw = match[1];
-    discovered.add(raw.startsWith('./') ? raw : `./${raw.replace(/^\//, '')}`);
+    const assetsIdx = raw.indexOf('/assets/');
+    const normalized =
+      assetsIdx !== -1
+        ? `./assets/${raw.slice(assetsIdx + '/assets/'.length)}`
+        : raw.startsWith('./')
+          ? raw
+          : `./${raw.replace(/^\//, '')}`;
+    discovered.add(normalized);
   }
   for (const path of discovered) {
     try {
