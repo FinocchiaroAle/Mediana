@@ -1,6 +1,6 @@
 import { haptics } from '../audio/haptics.ts';
 import { soundSynth } from '../audio/synth.ts';
-import { chooseAiAction } from '../ai/index.ts';
+import { aiWorkerClient } from '../ai/workerClient.ts';
 import { getDeployCost } from '../engine/constants.ts';
 import { canPlayerOpenLane, getHighestBet } from '../engine/betting.ts';
 import { createInitialGame, stepGame, toPublicView } from '../engine/index.ts';
@@ -42,6 +42,7 @@ interface ControllerState {
   revealStage: RevealStage;
   revealSequencer: RevealSequencer | null;
   aiTimerId: number | null;
+  matchEpoch: number;
   activeOverlay: 'none' | 'rules' | 'settings';
   draftSelectedCardId: string | null;
   bmSelectedCardId: string | null;
@@ -94,6 +95,7 @@ export class MeridianaApp {
       revealStage: 'flip',
       revealSequencer: null,
       aiTimerId: null,
+      matchEpoch: 0,
       activeOverlay: 'none',
       draftSelectedCardId: null,
       bmSelectedCardId: null,
@@ -195,6 +197,7 @@ export class MeridianaApp {
     };
 
     this.state.gameState = createInitialGame(config);
+    this.state.matchEpoch += 1;
     this.state.screen = 'game';
     this.state.lastRevealedHumanId = null;
     this.state.isRevealing = false;
@@ -318,10 +321,16 @@ export class MeridianaApp {
     if (this.state.aiTimerId !== null) {
       window.clearTimeout(this.state.aiTimerId);
     }
+    const epochAtSchedule = this.state.matchEpoch;
     this.state.aiTimerId = window.setTimeout(() => {
       this.state.aiTimerId = null;
       const latest = this.state.gameState;
-      if (latest === null || this.state.isRevealing || latest.phase === 'game_over') {
+      if (
+        latest === null ||
+        this.state.matchEpoch !== epochAtSchedule ||
+        this.state.isRevealing ||
+        latest.phase === 'game_over'
+      ) {
         return;
       }
       const p = latest.players.find((pl) => pl.id === latest.activePlayerId);
@@ -332,13 +341,28 @@ export class MeridianaApp {
       if (view.legalActions.length === 0) {
         return;
       }
-      const chosen = chooseAiAction(
-        view,
-        p.aiTier ?? 'novizio',
-        (latest.rngState ^ (p.id + 1) * 2654435761) >>> 0,
-      );
-      this.dispatchAction(chosen);
-    }, 60);
+      const expectedOra = latest.ora;
+      const expectedPhase = latest.phase;
+      const expectedPlayer = p.id;
+      const seed = (latest.rngState ^ ((p.id + 1) * 2654435761)) >>> 0;
+
+      void aiWorkerClient
+        .chooseActionAsync(view, p.aiTier ?? 'novizio', seed)
+        .then((chosen) => {
+          const current = this.state.gameState;
+          if (
+            current === null ||
+            this.state.matchEpoch !== epochAtSchedule ||
+            this.state.isRevealing ||
+            current.ora !== expectedOra ||
+            current.phase !== expectedPhase ||
+            current.activePlayerId !== expectedPlayer
+          ) {
+            return;
+          }
+          this.dispatchAction(chosen);
+        });
+    }, 40);
   }
 
   private getCurrentViewerId(gs: GameState): number {

@@ -156,7 +156,9 @@ Nella configurazione Baseline la modalità Lunga (`6,20%`) risultava sotto la fa
   - `3p` (1 Planning vs 2 Random, `250` partite): **84,60%** (baseline casuale `33,33%`)
   - `4p` (1 Planning vs 3 Random, `250` partite): **75,60%** (baseline casuale `25,00%`)
   - **Complessivo su 1.500 partite:** **89,23%** (`>= 85%` ✅)
-- **Scala competitiva IA a 3 livelli (Stratega > Novizio >= 65%, Oracolo > Stratega >= 65%, Worker <= 1 s):** `[Da compilare in M5]`
+- **Scala competitiva IA a 3 livelli (Stratega > Novizio >= 65%, Oracolo > Stratega >= 65%, Worker <= 1 s):** verificata su `tests/sim/ai-benchmark.ts` (modalità 2p Media, posti alternati per equità):
+  - **Stratega vs Novizio (`500` partite):** `422` vittorie Stratega, `72` Novizio, `6` pareggi → **85,00%** (target `>= 65%` ✅; latenza P95 `0,04 ms`, max `1,17 ms`).
+  - **Oracolo vs Stratega (`400` partite):** `276` vittorie Oracolo, `118` Stratega, `6` pareggi → **69,75%** (target `>= 65%` ✅; latenza P95 `0,46 ms`, max `2,49 ms`).
 
 ---
 
@@ -195,3 +197,4 @@ Nella configurazione Baseline la modalità Lunga (`6,20%`) risultava sotto la fa
 | `DEC-M1-24` | M1 | Isolamento PDF e `PublicGameView` per M2–M6 (`AMB-24`, `GAP-01`) | I 4 PDF restano in root fuori da `public/`; `toPublicView(state, viewerId)` restituisce `legalActions: []` ai giocatori non attivi e maschera carte coperte/mazzi/sacchetto Custode a garanzia dell'integrità dell'IA. |
 | `DEC-M1-25` | M1 | Numero definitivo di corsie a 3 giocatori | Sulla base di 4.000 partite simulate (`2.000` a 3 corsie vs `2.000` a 4 corsie), si bloccano **`3` corsie in 3 giocatori** (`DEFAULT_LANES_BY_MODE['3p'] = 3`): spread tra i posti `1,45 pp`, corsie non contese ridotte dal `28,91%` al `15,53%` e `+47%` di Coppie per partita. |
 | `DEC-M1-26` | M1 | Calibrazione curva Solitario (prima -> dopo) | La formula baseline (`baseTarget=6, oraSlope=2, goal=2×Ore`) portava al `36,73%` complessivo e appena al `6,20%` nella durata Lunga (`8` Ore). La calibrazione (`baseTarget=7, oraSlope=1, goal=2×Ore`) porta tutte le durate nella fascia `25%–75%`: **Breve `72,60%`**, **Media `51,00%`**, **Lunga `29,00%`**, **Complessivo `50,87%`**. |
+| `DEC-M5-01` | M5 | Budget Monte Carlo e prior puntate di Oracolo | `Oracolo` usa un budget temporale rigido di `280 ms` per chiamata su `PublicGameView` (con fallback a `Stratega` e guardia `900 ms` lato Web Worker), ricostruendo il pool di carte non viste e pesando le carte coperte avversarie con la lettura della taglia delle puntate (invertita sotto *Inversione*). |

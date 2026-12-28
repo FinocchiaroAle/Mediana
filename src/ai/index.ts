@@ -1,6 +1,8 @@
 import { nextUint32, normalizeSeed } from '../engine/rng.ts';
 import type { AITier, GameAction, PublicGameView } from '../engine/types.ts';
 import { chooseNovizioAction } from './novizio.ts';
+import { chooseOracoloAction } from './oracolo.ts';
+import { chooseStrategaAction } from './stratega.ts';
 
 export function chooseAiAction(
   view: PublicGameView,
@@ -14,11 +16,12 @@ export function chooseAiAction(
     return u / 0x100000000;
   };
 
-  // M2 ships Novizio; M5 adds Stratega and Oracolo in dedicated modules + Web Worker.
   switch (tier) {
     case 'novizio':
-    case 'stratega':
-    case 'oracolo':
       return chooseNovizioAction(view, rng);
+    case 'stratega':
+      return chooseStrategaAction(view, rng);
+    case 'oracolo':
+      return chooseOracoloAction(view, rng);
   }
 }
