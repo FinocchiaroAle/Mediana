@@ -437,12 +437,15 @@ function advanceToNextOra(state: GameState, events: DomainEvent[]): GameState {
   );
   let rng = state.rngState;
 
-  const currentEvent: EventId = state.nextEvent ?? 'calma';
+  const enableEvents = state.rules?.enableEvents ?? true;
+  const enableLaws = state.rules?.enableLaws ?? true;
+
+  const currentEvent: EventId = enableEvents ? (state.nextEvent ?? 'calma') : 'calma';
   const zenitOroLane =
-    currentEvent === 'zenit_doro' ? state.nextZenitOroLane : null;
+    enableEvents && currentEvent === 'zenit_doro' ? state.nextZenitOroLane : null;
   let nextEvent: EventId | null = null;
   let nextZenitOroLane: number | null = null;
-  if (nextOra < state.totalOre) {
+  if (enableEvents && nextOra < state.totalOre) {
     const [ev, zLane, rNext] = drawRandomEvent(rng, state.laneCount);
     nextEvent = ev;
     nextZenitOroLane = zLane;
@@ -451,9 +454,9 @@ function advanceToNextOra(state: GameState, events: DomainEvent[]): GameState {
 
   const nextLanes: LaneState[] = [];
   for (const lane of state.lanes) {
-    const currentLaw: LawId = lane.nextLaw ?? 'quiete';
+    const currentLaw: LawId = enableLaws ? (lane.nextLaw ?? 'quiete') : 'quiete';
     let nextLaw: LawId | null = null;
-    if (nextOra < state.totalOre) {
+    if (enableLaws && nextOra < state.totalOre) {
       const [drawnLaw, rLaw] = drawRandomLaw(rng);
       nextLaw = drawnLaw;
       rng = rLaw;
@@ -748,6 +751,7 @@ function resolveLanesFrom(
         const pid = Number(pidStr);
         if (
           pid === winnerId &&
+          (working.rules?.enableRaddoppio ?? true) &&
           working.ora < working.totalOre &&
           payout > 0 &&
           potResult.contestedPot
@@ -978,15 +982,23 @@ export function createInitialGame(config: GameConfig): GameState {
     passedSchieramento: false,
   }));
 
+  const enableEvents = config.rules?.enableEvents ?? true;
+  const enableLaws = config.rules?.enableLaws ?? true;
+  const enableRaddoppio = config.rules?.enableRaddoppio ?? true;
+
   const lanes: LaneState[] = [];
   for (let i = 0; i < laneCount; i++) {
-    const [currentLaw, rLaw1] = drawRandomLaw(rng);
-    rng = rLaw1;
+    let currentLaw: LawId = 'quiete';
     let nextLaw: LawId | null = null;
-    if (totalOre > 1) {
-      const [nl, rLaw2] = drawRandomLaw(rng);
-      nextLaw = nl;
-      rng = rLaw2;
+    if (enableLaws) {
+      const [cl, rLaw1] = drawRandomLaw(rng);
+      currentLaw = cl;
+      rng = rLaw1;
+      if (totalOre > 1) {
+        const [nl, rLaw2] = drawRandomLaw(rng);
+        nextLaw = nl;
+        rng = rLaw2;
+      }
     }
     const baseLane: LaneState = {
       index: i,
@@ -1012,7 +1024,7 @@ export function createInitialGame(config: GameConfig): GameState {
 
   let nextEvent: EventId | null = null;
   let nextZenitOroLane: number | null = null;
-  if (totalOre > 1) {
+  if (enableEvents && totalOre > 1) {
     const [ev, zLane, rEv] = drawRandomEvent(rng, laneCount);
     nextEvent = ev;
     nextZenitOroLane = zLane;
@@ -1060,6 +1072,11 @@ export function createInitialGame(config: GameConfig): GameState {
     unlockedJokers,
     winnerIds: null,
     isDraw: false,
+    rules: {
+      enableEvents,
+      enableLaws,
+      enableRaddoppio,
+    },
   };
 
   const throwawayEvents: DomainEvent[] = [];

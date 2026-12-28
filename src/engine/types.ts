@@ -110,6 +110,18 @@ export interface PlayerSetupConfig {
   readonly aiTier?: AITier;
 }
 
+export interface GameRulesConfig {
+  readonly enableEvents?: boolean;
+  readonly enableLaws?: boolean;
+  readonly enableRaddoppio?: boolean;
+}
+
+export interface ResolvedGameRules {
+  readonly enableEvents: boolean;
+  readonly enableLaws: boolean;
+  readonly enableRaddoppio: boolean;
+}
+
 export interface GameConfig {
   readonly mode: GameMode;
   readonly duration: DurationPreset;
@@ -119,6 +131,7 @@ export interface GameConfig {
   readonly unlockedRelics?: readonly RelicId[];
   readonly unlockedJokers?: readonly JokerId[];
   readonly solitaireCalibration?: SolitaireCalibration;
+  readonly rules?: GameRulesConfig;
 }
 
 export interface PendingRaddoppio {
@@ -177,6 +190,7 @@ export interface GameState {
   readonly unlockedJokers: readonly JokerId[];
   readonly winnerIds: readonly number[] | null;
   readonly isDraw: boolean;
+  readonly rules?: ResolvedGameRules;
 }
 
 export type GameAction =
@@ -479,5 +493,6 @@ export interface PublicGameView {
   readonly solitaireGoal: number;
   readonly winnerIds: readonly number[] | null;
   readonly isDraw: boolean;
+  readonly rules?: ResolvedGameRules;
   readonly legalActions: readonly GameAction[];
 }

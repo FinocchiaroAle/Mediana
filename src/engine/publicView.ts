@@ -89,6 +89,7 @@ export function toPublicView(state: GameState, viewerId: number): PublicGameView
     solitaireGoal: state.solitaireGoal,
     winnerIds: state.winnerIds,
     isDraw: state.isDraw,
+    ...(state.rules !== undefined ? { rules: state.rules } : {}),
     legalActions:
       state.activePlayerId === viewerId ? getLegalActions(state) : [],
   };

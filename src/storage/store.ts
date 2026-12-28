@@ -3,9 +3,15 @@ import {
   SOLITAIRE_INITIAL_RELICS,
   SOLITAIRE_UNLOCK_ORDER,
 } from '../engine/constants.ts';
-import type { GameMode, GameState, JokerId, RelicId } from '../engine/types.ts';
+import type { DurationPreset, GameMode, GameState, JokerId, PlayerSetupConfig, RelicId } from '../engine/types.ts';
 import type { ThemeId } from '../ui/i18n.ts';
-import type { SetupConfigSelection } from '../ui/setupScreen.ts';
+
+export interface SetupConfigSelection {
+  readonly mode: GameMode;
+  readonly duration: DurationPreset;
+  readonly seats: readonly PlayerSetupConfig[];
+  readonly advancedRules?: boolean;
+}
 
 export const STORAGE_KEYS = {
   activeMatch: 'meridiana:active_match',
@@ -43,7 +49,7 @@ export interface SavedMatchPayload {
 }
 
 const DEFAULT_SETTINGS: UserSettings = {
-  theme: 'pastello-alba',
+  theme: 'biscotto',
   soundEnabled: true,
   hapticsEnabled: true,
   reducedMotion: false,
@@ -69,12 +75,10 @@ const DEFAULT_UNLOCKS: SolitaireUnlocks = {
 };
 
 const VALID_THEMES = new Set<ThemeId>([
-  'pastello-alba',
-  'sabbia-notturna',
-  'salvia',
-  'ardesia',
-  'indaco',
-  'mono',
+  'biscotto',
+  'grafite',
+  'oceano',
+  'smeraldo',
 ]);
 
 function resolveStorage(storage?: Storage): Storage | null {

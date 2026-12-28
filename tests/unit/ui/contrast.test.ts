@@ -2,14 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-const THEMES = [
-  'pastello-alba',
-  'sabbia-notturna',
-  'salvia',
-  'ardesia',
-  'indaco',
-  'mono',
-] as const;
+const THEMES = ['biscotto', 'grafite', 'oceano', 'smeraldo'] as const;
 
 type RGB = readonly [number, number, number];
 
@@ -35,14 +28,9 @@ function contrastRatio(fgHex: string, bgHex: string): number {
   return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
 }
 
-function extractThemeTokens(css: string, themeId: string): Record<string, string> {
-  const regex = new RegExp(`\\[data-theme='${themeId}'\\]\\s*\\{([\\s\\S]*?)\\}`, 'm');
-  const match = css.match(regex);
-  if (match?.[1] === undefined) {
-    throw new Error(`Theme block not found for ${themeId}`);
-  }
+function extractVariables(block: string): Record<string, string> {
   const tokens: Record<string, string> = {};
-  for (const line of match[1].split('\n')) {
+  for (const line of block.split('\n')) {
     const m = line.match(/(--[\w-]+):\s*(#[0-9a-fA-F]{6})\s*;/);
     if (m?.[1] !== undefined && m[2] !== undefined) {
       tokens[m[1]] = m[2];
@@ -51,25 +39,34 @@ function extractThemeTokens(css: string, themeId: string): Record<string, string
   return tokens;
 }
 
-describe('Material Design 3 Theme Tokens WCAG AA Contrast', () => {
+describe('Dark Matte 4-Theme & House Card WCAG AA Contrast', () => {
   const tokensCss = readFileSync(resolve('src/styles/tokens.css'), 'utf8');
+  const rootMatch = tokensCss.match(/:root\s*\{([\s\S]*?)\}/m);
+  const shared = rootMatch?.[1] !== undefined ? extractVariables(rootMatch[1]) : {};
 
-  it.each(THEMES)('theme %s satisfies >= 4.5:1 contrast on all foreground/background pairs', (themeId) => {
-    const t = extractThemeTokens(tokensCss, themeId);
+  it.each(THEMES)('theme %s satisfies >= 4.5:1 contrast across all foreground/background pairs', (themeId) => {
+    const regex = new RegExp(`\\[data-theme='${themeId}'\\]\\s*\\{([\\s\\S]*?)\\}`, 'm');
+    const match = tokensCss.match(regex);
+    expect(match?.[1], `Theme block missing for ${themeId}`).toBeDefined();
+    const t = { ...shared, ...extractVariables(match![1]!) };
 
     const pairs: readonly [string, string][] = [
-      ['--md-sys-color-on-surface', '--md-sys-color-surface'],
-      ['--md-sys-color-on-surface', '--md-sys-color-surface-container'],
-      ['--md-sys-color-on-surface', '--md-sys-color-surface-container-high'],
-      ['--md-sys-color-on-surface-variant', '--md-sys-color-surface'],
-      ['--md-sys-color-on-surface-variant', '--md-sys-color-surface-container'],
-      ['--md-sys-color-on-surface-variant', '--md-sys-color-surface-container-high'],
-      ['--md-sys-color-on-primary', '--md-sys-color-primary'],
-      ['--md-sys-color-on-primary-container', '--md-sys-color-primary-container'],
-      ['--md-sys-color-on-danger', '--md-sys-color-danger'],
-      ['--md-sys-color-accent-gold', '--md-sys-color-surface'],
-      ['--md-sys-color-accent-gold', '--md-sys-color-surface-container'],
-      ['--md-sys-color-on-card-back', '--md-sys-color-card-back'],
+      ['--text', '--bg'],
+      ['--text', '--surface'],
+      ['--text', '--surface-raised'],
+      ['--text-muted', '--bg'],
+      ['--text-muted', '--surface'],
+      ['--text-muted', '--surface-raised'],
+      ['--on-accent', '--accent'],
+      ['--accent', '--bg'],
+      ['--accent', '--surface'],
+      ['--on-danger', '--danger'],
+      ['--on-card-back', '--card-back'],
+      ['--on-house', '--house-alba'],
+      ['--on-house', '--house-zenit'],
+      ['--on-house', '--house-tramonto'],
+      ['--on-house', '--house-notte'],
+      ['--on-house', '--house-jolly'],
     ];
 
     for (const [fgKey, bgKey] of pairs) {

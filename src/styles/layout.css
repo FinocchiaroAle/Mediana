@@ -1,317 +1,299 @@
-/* Meridiana Mobile-First Layout (360x740 -> max-width 480px centered) */
-
 *,
 *::before,
 *::after {
   box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
 }
 
 html,
 body {
   margin: 0;
   padding: 0;
-  background: var(--md-sys-color-surface);
-  color: var(--md-sys-color-on-surface);
-  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-  font-variant-numeric: tabular-nums;
+  width: 100%;
+  height: 100dvh;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: 15px;
   line-height: 1.35;
-  overflow-x: clip;
-  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+  -webkit-user-select: none;
+  overscroll-behavior: none;
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
 }
 
 #app {
+  position: relative;
+  width: 100%;
   max-width: 480px;
-  min-height: 100dvh;
+  height: 100dvh;
   margin: 0 auto;
-  padding-top: env(safe-area-inset-top);
-  padding-bottom: env(safe-area-inset-bottom);
+  overflow: hidden;
+  background: var(--bg);
   display: flex;
   flex-direction: column;
-  background: var(--md-sys-color-surface);
 }
 
-.setup-screen {
-  padding: 16px;
+/* FX Overlay for WAAPI flying cards, poker chips, particles, and spotlight */
+#fx-overlay {
+  position: fixed;
+  inset: 0;
+  max-width: 480px;
+  margin: 0 auto;
+  pointer-events: none;
+  z-index: 60;
+  overflow: hidden;
+}
+
+/* Screen transitions */
+.screen {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  flex: 1;
-}
-
-.setup-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
+  padding:
+    max(10px, env(safe-area-inset-top))
+    max(12px, env(safe-area-inset-right))
+    max(12px, env(safe-area-inset-bottom))
+    max(12px, env(safe-area-inset-left));
   gap: 8px;
+  overflow: hidden;
 }
 
-.setup-title {
-  margin: 0;
-  font-size: 1.75rem;
-  letter-spacing: -0.02em;
+/* Home Screen */
+.home-screen {
+  justify-content: space-between;
+  padding-top: max(22px, env(safe-area-inset-top));
+  padding-bottom: max(20px, env(safe-area-inset-bottom));
 }
 
-.setup-tagline {
-  margin: 2px 0 0;
-  color: var(--md-sys-color-on-surface-variant);
-  font-size: 0.875rem;
-}
-
-.setup-header__actions {
+.home-header {
   display: flex;
-  gap: 6px;
   align-items: center;
+  justify-content: space-between;
+  padding: 6px 8px;
 }
 
-.setup-card {
-  background: var(--md-sys-color-surface-container);
-  border: 1px solid var(--md-sys-color-outline-variant);
-  border-radius: 20px;
-  padding: 14px;
+.home-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.home-hero {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 140px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+}
+
+.home-fan-showcase {
+  position: relative;
+  width: 240px;
+  height: 150px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.home-tagline {
+  margin: 0;
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 0.95rem;
+  font-weight: 500;
+  max-width: 290px;
+}
+
+.home-actions {
   display: flex;
   flex-direction: column;
   gap: 10px;
 }
 
-.setup-card--resume {
-  flex-direction: row;
-  align-items: center;
-  justify-content: space-between;
-  background: var(--md-sys-color-primary-container);
-  color: var(--md-sys-color-on-primary-container);
-  border-color: var(--md-sys-color-primary);
-}
-
-.setup-card__title {
-  margin: 0;
-  font-size: 0.95rem;
-}
-
-.setup-footer {
-  margin-top: auto;
-  padding-top: 4px;
-}
-
-.pill-grid {
+.home-actions-row {
   display: grid;
-  gap: 8px;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
 }
 
-.pill-grid--2 {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
-.pill-grid--3 {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-
-.seat-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.seat-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
-  min-height: 48px;
-}
-
-.seat-row__name {
-  font-weight: 600;
-}
-
-.seat-row__badge {
-  font-size: 0.85rem;
-  color: var(--md-sys-color-on-surface-variant);
-  font-weight: 600;
-}
-
-.seat-row__controls {
-  display: flex;
-  gap: 6px;
-  align-items: center;
-}
-
-/* Game Shell */
+/* Game Arena Layout (strict zero-scroll across 640 / 740 / 844) */
 .game-shell {
-  display: flex;
-  flex-direction: column;
-  min-height: 100dvh;
+  padding-top: max(8px, env(safe-area-inset-top));
+  padding-bottom: max(8px, env(safe-area-inset-bottom));
+  gap: 6px;
 }
 
 .top-bar {
-  position: relative;
-  z-index: 42;
-  padding: 8px 10px;
-  background: var(--md-sys-color-surface-container);
-  border-bottom: 1px solid var(--md-sys-color-outline-variant);
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  background: var(--surface);
+  border-radius: var(--radius-lg);
+  padding: 6px 8px 6px 12px;
+  min-height: 54px;
+}
+
+.top-bar__left {
+  flex: 1 1 auto;
+  min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 3px;
 }
 
 .top-bar__meta {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 6px;
-  flex-wrap: wrap;
-}
-
-.top-bar__ora {
-  font-weight: 800;
-  font-size: 0.85rem;
-  padding: 3px 8px;
-  border-radius: 999px;
-  background: var(--md-sys-color-primary-container);
-  color: var(--md-sys-color-on-primary-container);
-}
-
-.top-bar__phase {
-  font-weight: 700;
-  font-size: 0.85rem;
-}
-
-.top-bar__event {
-  font-size: 0.78rem;
-  color: var(--md-sys-color-on-surface-variant);
-  font-weight: 600;
-}
-
-.top-bar__icons {
-  display: flex;
-  gap: 6px;
-}
-
-.opponent-strip {
-  display: flex;
-  gap: 6px;
-  width: 100%;
-}
-
-.opponent-chip {
-  flex: 1 1 0;
-  min-width: 0;
-  padding: 6px 8px;
-  border-radius: 12px;
-  background: var(--md-sys-color-surface);
-  border: 1px solid var(--md-sys-color-outline-variant);
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  font-size: 0.75rem;
-}
-
-.opponent-chip__name {
-  font-weight: 700;
+  flex-wrap: nowrap;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
-.opponent-chip__stats {
-  color: var(--md-sys-color-on-surface-variant);
-  font-weight: 600;
-}
-
-.opponent-chip--active {
-  border-color: var(--md-sys-color-primary);
-  background: var(--md-sys-color-primary-container);
-  color: var(--md-sys-color-on-primary-container);
-}
-
-.opponent-chip--active .opponent-chip__stats {
-  color: var(--md-sys-color-on-primary-container);
-}
-
-.solitaire-goal-bar {
-  font-size: 0.82rem;
-  font-weight: 700;
-  padding: 4px 10px;
-  border-radius: 10px;
-  background: var(--md-sys-color-surface);
-  border: 1px solid var(--md-sys-color-outline-variant);
-  text-align: center;
-}
-
-.board-lanes {
-  flex: 1;
-  padding: 8px 10px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  justify-content: space-evenly;
-}
-
-.board-lanes[data-lane-count='4'] {
-  gap: 6px;
-}
-
-.hand-dock {
-  padding: 8px 10px 10px;
-  background: var(--md-sys-color-surface-container);
-  border-top: 1px solid var(--md-sys-color-outline-variant);
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.dock-status-row {
+.top-bar__opponents {
   display: flex;
   align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
-.dock-relics {
-  display: flex;
-  gap: 4px;
-  flex-wrap: wrap;
-  margin-left: auto;
-}
-
-.hand-scroll {
-  display: flex;
-  gap: 8px;
-  overflow-x: auto;
-  scroll-snap-type: x proximity;
-  padding: 4px 2px;
-}
-
-.hand-scroll .m-card {
-  flex: 0 0 auto;
-  scroll-snap-align: start;
-}
-
-.dock-tools {
-  display: flex;
   gap: 6px;
-  flex-wrap: wrap;
+  overflow: hidden;
 }
 
-.dock-bet-bar {
+.board-arena {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  gap: 8px;
+  align-items: stretch;
+}
+
+/* 1–3 players: 3 Marvel-Snap vertical lanes */
+.board-arena--3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-rows: minmax(0, 1fr);
+}
+
+/* 4 players: crisp 2x2 arena grid so all 4 lanes fit cleanly at 360x640 */
+.board-arena--4 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.bottom-dock {
+  flex: 0 0 auto;
   display: flex;
   flex-direction: column;
   gap: 6px;
+  background: var(--surface);
+  border-radius: var(--radius-xl);
+  padding: 8px 10px 10px;
 }
 
-.dock-controls {
+.dock-footer {
   display: flex;
+  align-items: center;
+  justify-content: space-between;
   gap: 8px;
 }
 
-.dock-controls .btn {
-  flex: 1 1 0;
+.dock-wallet {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
 }
 
-.dock-waiting-text {
-  margin: 0;
-  padding: 10px 0;
+.dock-cta-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+/* Tight mobile height (360x640) polish */
+@media (max-height: 670px) {
+  .screen {
+    gap: 5px;
+    padding-top: max(6px, env(safe-area-inset-top));
+    padding-bottom: max(6px, env(safe-area-inset-bottom));
+  }
+  .home-fan-showcase {
+    height: 122px;
+  }
+  .top-bar {
+    min-height: 48px;
+    padding: 4px 6px 4px 10px;
+  }
+  .bottom-dock {
+    padding: 6px 8px 8px;
+    gap: 4px;
+  }
+  .board-arena {
+    gap: 5px;
+  }
+}
+
+/* Sheet Backdrop & Bottom Sheets */
+.sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  max-width: 480px;
+  margin: 0 auto;
+  background: var(--backdrop);
+  backdrop-filter: blur(6px);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  z-index: 40;
+  padding: 12px 10px max(10px, env(safe-area-inset-bottom));
+}
+
+.sheet-backdrop--center {
+  align-items: center;
+}
+
+.bottom-sheet {
   width: 100%;
-  text-align: center;
-  color: var(--md-sys-color-on-surface-variant);
-  font-weight: 600;
+  max-height: calc(100dvh - 36px);
+  background: var(--surface);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-lift);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.sheet-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 14px 16px 8px;
+  flex-shrink: 0;
+}
+
+.sheet-body {
+  padding: 6px 16px 12px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.sheet-footer {
+  padding: 10px 16px 14px;
+  display: flex;
+  gap: 8px;
+  flex-shrink: 0;
 }

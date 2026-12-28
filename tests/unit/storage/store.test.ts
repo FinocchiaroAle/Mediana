@@ -86,9 +86,18 @@ describe('Local Persistence Store', () => {
     storage.setItem(STORAGE_KEYS.unlocks, '{bad');
 
     expect(loadSavedMatch(storage)).toBeNull();
-    expect(loadSettings(storage).theme).toBe('pastello-alba');
+    expect(loadSettings(storage).theme).toBe('biscotto');
     expect(loadStats(storage)['3p'].played).toBe(0);
     expect(loadSolitaireUnlocks(storage).unlockedRelics).toEqual(SOLITAIRE_INITIAL_RELICS);
+
+    // Legacy theme values migrate cleanly to default 'biscotto'
+    storage.setItem(STORAGE_KEYS.settings, JSON.stringify({ theme: 'pastello-alba', soundEnabled: false }));
+    expect(loadSettings(storage)).toEqual({
+      theme: 'biscotto',
+      soundEnabled: false,
+      hapticsEnabled: true,
+      reducedMotion: false,
+    });
   });
 
   it('partitions mode stats across 1p, 2p, 3p, 4p and resets cleanly', () => {
@@ -111,11 +120,11 @@ describe('Local Persistence Store', () => {
   it('tracks Solitaire progressive unlocks and persists settings', () => {
     const storage = createMemoryStorage();
     saveSettings(
-      { theme: 'ardesia', soundEnabled: false, hapticsEnabled: false, reducedMotion: true },
+      { theme: 'oceano', soundEnabled: false, hapticsEnabled: false, reducedMotion: true },
       storage,
     );
     expect(loadSettings(storage)).toEqual({
-      theme: 'ardesia',
+      theme: 'oceano',
       soundEnabled: false,
       hapticsEnabled: false,
       reducedMotion: true,

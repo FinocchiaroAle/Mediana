@@ -1,194 +1,103 @@
-/* Material Design 3 Abstract Token System — 6 WCAG AA Themes */
+:root {
+  --font-sans: 'Outfit', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
 
+  /* Nodoka-inspired tactile radius & elevation scale */
+  --radius-xs: 10px;
+  --radius-sm: 14px;
+  --radius-md: 18px;
+  --radius-lg: 24px;
+  --radius-xl: 30px;
+  --radius-pill: 999px;
+
+  --shadow-soft: 0 8px 24px rgba(0, 0, 0, 0.28);
+  --shadow-card: 0 6px 16px rgba(0, 0, 0, 0.34);
+  --shadow-lift: 0 18px 36px rgba(0, 0, 0, 0.48);
+
+  /* House card palette (solid fills, dark ink >= 7:1 contrast) */
+  --house-alba: #e58f8a;
+  --house-zenit: #e3ae6f;
+  --house-tramonto: #80bf9a;
+  --house-notte: #8fb0e0;
+  --house-jolly: #d5b4ef;
+  --on-house: #171210;
+
+  /* Poker chip palette */
+  --chip-1: #d9534f;
+  --chip-5: #3b7ddd;
+  --chip-10: #3ba370;
+
+  /* Shared semantic status */
+  --danger: #e27874;
+  --on-danger: #171210;
+  --win: #80bf9a;
+  --on-win: #171210;
+  --card-back: #261d18;
+  --on-card-back: #e6cbb3;
+}
+
+/* 1. Biscotto (Default — warm espresso matte) */
 :root,
-[data-theme='pastello-alba'] {
-  color-scheme: light;
-  --md-sys-color-surface: #faf6f0;
-  --md-sys-color-surface-container: #f2ece3;
-  --md-sys-color-surface-container-high: #e7dfd3;
-  --md-sys-color-on-surface: #1f1a17;
-  --md-sys-color-on-surface-variant: #574b42;
-  --md-sys-color-outline-variant: #c6b9aa;
-  --md-sys-color-primary: #c86d51;
-  --md-sys-color-on-primary: #1a100c;
-  --md-sys-color-primary-container: #f7d8cc;
-  --md-sys-color-on-primary-container: #3b1509;
-  --md-sys-color-accent-gold: #7a5408;
-  --md-sys-color-on-accent-gold: #ffffff;
-  --md-sys-color-danger: #b3261e;
-  --md-sys-color-on-danger: #ffffff;
-  --md-sys-color-card-text: #1f1a17;
-  --md-sys-color-card-back: #2b2320;
-  --md-sys-color-on-card-back: #f5ebe0;
-  --house-alba-bg: linear-gradient(155deg, #fff1e6 0%, #ffdec7 100%);
-  --house-zenit-bg: linear-gradient(155deg, #eef6ff 0%, #d4e8ff 100%);
-  --house-tramonto-bg: linear-gradient(155deg, #fcebf1 0%, #f5cedb 100%);
-  --house-notte-bg: linear-gradient(155deg, #ebebf9 0%, #d4d5f2 100%);
-  --house-jolly-bg: repeating-linear-gradient(
-    -45deg,
-    #f6efe6,
-    #f6efe6 7px,
-    #eadbcf 7px,
-    #eadbcf 14px
-  );
+[data-theme='biscotto'] {
+  --bg: #171210;
+  --surface: #221a15;
+  --surface-raised: #2c201a;
+  --surface-subtle: #1d1612;
+  --accent: #bb8e6f;
+  --on-accent: #171210;
+  --accent-soft: rgba(187, 142, 111, 0.16);
+  --text: #f5ebdf;
+  --text-muted: #b9a798;
+  --hairline: rgba(245, 235, 223, 0.08);
+  --backdrop: rgba(10, 7, 6, 0.72);
 }
 
-[data-theme='sabbia-notturna'] {
-  color-scheme: dark;
-  --md-sys-color-surface: #171513;
-  --md-sys-color-surface-container: #221e1b;
-  --md-sys-color-surface-container-high: #2d2824;
-  --md-sys-color-on-surface: #f3ece4;
-  --md-sys-color-on-surface-variant: #c7bbb0;
-  --md-sys-color-outline-variant: #504740;
-  --md-sys-color-primary: #e89b7e;
-  --md-sys-color-on-primary: #1d110c;
-  --md-sys-color-primary-container: #5c2f1e;
-  --md-sys-color-on-primary-container: #ffe0d4;
-  --md-sys-color-accent-gold: #e6c165;
-  --md-sys-color-on-accent-gold: #1f1705;
-  --md-sys-color-danger: #f28b82;
-  --md-sys-color-on-danger: #2a0a08;
-  --md-sys-color-card-text: #1c1714;
-  --md-sys-color-card-back: #342c28;
-  --md-sys-color-on-card-back: #f5ebe0;
-  --house-alba-bg: linear-gradient(155deg, #fde6d5 0%, #f7cba9 100%);
-  --house-zenit-bg: linear-gradient(155deg, #e1effe 0%, #c1ddf8 100%);
-  --house-tramonto-bg: linear-gradient(155deg, #f8dce6 0%, #eebfd0 100%);
-  --house-notte-bg: linear-gradient(155deg, #e0e1f7 0%, #c4c6ec 100%);
-  --house-jolly-bg: repeating-linear-gradient(
-    -45deg,
-    #f2e9df,
-    #f2e9df 7px,
-    #dfd1c2 7px,
-    #dfd1c2 14px
-  );
+/* 2. Grafite (Neutral slate obsidian matte) */
+[data-theme='grafite'] {
+  --bg: #111214;
+  --surface: #1a1c1f;
+  --surface-raised: #24272c;
+  --surface-subtle: #151719;
+  --accent: #d8dce3;
+  --on-accent: #111214;
+  --accent-soft: rgba(216, 220, 227, 0.14);
+  --text: #f3f5f8;
+  --text-muted: #a6adb8;
+  --hairline: rgba(243, 245, 248, 0.08);
+  --backdrop: rgba(8, 9, 11, 0.74);
+  --card-back: #1f2227;
+  --on-card-back: #d8dce3;
 }
 
-[data-theme='salvia'] {
-  color-scheme: light;
-  --md-sys-color-surface: #f2f5f0;
-  --md-sys-color-surface-container: #e7ece4;
-  --md-sys-color-surface-container-high: #dce3d8;
-  --md-sys-color-on-surface: #192019;
-  --md-sys-color-on-surface-variant: #445044;
-  --md-sys-color-outline-variant: #b5c1b2;
-  --md-sys-color-primary: #4d7c5f;
-  --md-sys-color-on-primary: #ffffff;
-  --md-sys-color-primary-container: #cfe6d7;
-  --md-sys-color-on-primary-container: #102b1b;
-  --md-sys-color-accent-gold: #75530a;
-  --md-sys-color-on-accent-gold: #ffffff;
-  --md-sys-color-danger: #b3261e;
-  --md-sys-color-on-danger: #ffffff;
-  --md-sys-color-card-text: #192019;
-  --md-sys-color-card-back: #202d24;
-  --md-sys-color-on-card-back: #eef4ec;
-  --house-alba-bg: linear-gradient(155deg, #fff1e4 0%, #fbdcc1 100%);
-  --house-zenit-bg: linear-gradient(155deg, #ebf6f7 0%, #cfe8ec 100%);
-  --house-tramonto-bg: linear-gradient(155deg, #fae9ef 0%, #f1cddb 100%);
-  --house-notte-bg: linear-gradient(155deg, #eaecf8 0%, #d1d5ee 100%);
-  --house-jolly-bg: repeating-linear-gradient(
-    -45deg,
-    #edf3eb,
-    #edf3eb 7px,
-    #dae5d7 7px,
-    #dae5d7 14px
-  );
+/* 3. Oceano (Deep midnight navy matte) */
+[data-theme='oceano'] {
+  --bg: #0f1621;
+  --surface: #162030;
+  --surface-raised: #1e2c42;
+  --surface-subtle: #121b29;
+  --accent: #89b2de;
+  --on-accent: #0f1621;
+  --accent-soft: rgba(137, 178, 222, 0.16);
+  --text: #edf4fc;
+  --text-muted: #9eb4cc;
+  --hairline: rgba(237, 244, 252, 0.08);
+  --backdrop: rgba(6, 10, 17, 0.74);
+  --card-back: #182436;
+  --on-card-back: #b8d3f0;
 }
 
-[data-theme='ardesia'] {
-  color-scheme: dark;
-  --md-sys-color-surface: #121619;
-  --md-sys-color-surface-container: #1b2126;
-  --md-sys-color-surface-container-high: #252d33;
-  --md-sys-color-on-surface: #e7eef2;
-  --md-sys-color-on-surface-variant: #b3c0c9;
-  --md-sys-color-outline-variant: #404c54;
-  --md-sys-color-primary: #82c4a6;
-  --md-sys-color-on-primary: #0d1b15;
-  --md-sys-color-primary-container: #1e4a39;
-  --md-sys-color-on-primary-container: #d3f5e4;
-  --md-sys-color-accent-gold: #e8c56b;
-  --md-sys-color-on-accent-gold: #1f1705;
-  --md-sys-color-danger: #f28b82;
-  --md-sys-color-on-danger: #2a0a08;
-  --md-sys-color-card-text: #141a1e;
-  --md-sys-color-card-back: #263139;
-  --md-sys-color-on-card-back: #e7eef2;
-  --house-alba-bg: linear-gradient(155deg, #fde8d7 0%, #f5cda9 100%);
-  --house-zenit-bg: linear-gradient(155deg, #e1f2fc 0%, #c0e1f7 100%);
-  --house-tramonto-bg: linear-gradient(155deg, #f7dfea 0%, #ecc2d4 100%);
-  --house-notte-bg: linear-gradient(155deg, #e2e5f8 0%, #c6cbe9 100%);
-  --house-jolly-bg: repeating-linear-gradient(
-    -45deg,
-    #e9f0f4,
-    #e9f0f4 7px,
-    #d4e0e6 7px,
-    #d4e0e6 14px
-  );
-}
-
-[data-theme='indaco'] {
-  color-scheme: light;
-  --md-sys-color-surface: #f3f2f8;
-  --md-sys-color-surface-container: #e9e7f2;
-  --md-sys-color-surface-container-high: #dfdceb;
-  --md-sys-color-on-surface: #1a1926;
-  --md-sys-color-on-surface-variant: #48465d;
-  --md-sys-color-outline-variant: #bab7ce;
-  --md-sys-color-primary: #5b5ea6;
-  --md-sys-color-on-primary: #ffffff;
-  --md-sys-color-primary-container: #dfe0f7;
-  --md-sys-color-on-primary-container: #191b4b;
-  --md-sys-color-accent-gold: #75530a;
-  --md-sys-color-on-accent-gold: #ffffff;
-  --md-sys-color-danger: #b3261e;
-  --md-sys-color-on-danger: #ffffff;
-  --md-sys-color-card-text: #1a1926;
-  --md-sys-color-card-back: #242542;
-  --md-sys-color-on-card-back: #f2f1fb;
-  --house-alba-bg: linear-gradient(155deg, #fff0e3 0%, #fbdac1 100%);
-  --house-zenit-bg: linear-gradient(155deg, #ebf4ff 0%, #d2e4fb 100%);
-  --house-tramonto-bg: linear-gradient(155deg, #fbeaf2 0%, #f1cce0 100%);
-  --house-notte-bg: linear-gradient(155deg, #e7e8fb 0%, #cccef5 100%);
-  --house-jolly-bg: repeating-linear-gradient(
-    -45deg,
-    #efeffa,
-    #efeffa 7px,
-    #dcdcf0 7px,
-    #dcdcf0 14px
-  );
-}
-
-[data-theme='mono'] {
-  color-scheme: light;
-  --md-sys-color-surface: #f7f7f7;
-  --md-sys-color-surface-container: #ebebeb;
-  --md-sys-color-surface-container-high: #dfdfdf;
-  --md-sys-color-on-surface: #141414;
-  --md-sys-color-on-surface-variant: #424242;
-  --md-sys-color-outline-variant: #8e8e8e;
-  --md-sys-color-primary: #141414;
-  --md-sys-color-on-primary: #ffffff;
-  --md-sys-color-primary-container: #d4d4d4;
-  --md-sys-color-on-primary-container: #141414;
-  --md-sys-color-accent-gold: #4a3800;
-  --md-sys-color-on-accent-gold: #ffffff;
-  --md-sys-color-danger: #9e1b14;
-  --md-sys-color-on-danger: #ffffff;
-  --md-sys-color-card-text: #141414;
-  --md-sys-color-card-back: #141414;
-  --md-sys-color-on-card-back: #f7f7f7;
-  --house-alba-bg: linear-gradient(155deg, #ffffff 0%, #f0f0f0 100%);
-  --house-zenit-bg: linear-gradient(155deg, #ffffff 0%, #e9e9e9 100%);
-  --house-tramonto-bg: linear-gradient(155deg, #fafafa 0%, #e4e4e4 100%);
-  --house-notte-bg: linear-gradient(155deg, #f4f4f4 0%, #dedede 100%);
-  --house-jolly-bg: repeating-linear-gradient(
-    -45deg,
-    #ffffff,
-    #ffffff 7px,
-    #e2e2e2 7px,
-    #e2e2e2 14px
-  );
+/* 4. Smeraldo (Deep forest jade matte) */
+[data-theme='smeraldo'] {
+  --bg: #0f1714;
+  --surface: #16231e;
+  --surface-raised: #1f3029;
+  --surface-subtle: #121c18;
+  --accent: #80c49e;
+  --on-accent: #0f1714;
+  --accent-soft: rgba(128, 196, 158, 0.16);
+  --text: #ecf7f1;
+  --text-muted: #9cb9aa;
+  --hairline: rgba(236, 247, 241, 0.08);
+  --backdrop: rgba(6, 12, 9, 0.74);
+  --card-back: #182821;
+  --on-card-back: #b6dfc8;
 }

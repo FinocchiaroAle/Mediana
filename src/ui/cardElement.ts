@@ -15,6 +15,13 @@ export interface CardElementOptions {
 }
 
 export function createCardElement(options: CardElementOptions): HTMLButtonElement {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  updateCardElement(btn, options);
+  return btn;
+}
+
+export function updateCardElement(btn: HTMLButtonElement, options: CardElementOptions): void {
   const {
     card,
     faceDown = false,
@@ -26,52 +33,55 @@ export function createCardElement(options: CardElementOptions): HTMLButtonElemen
     showFaceDownBadge = false,
   } = options;
 
-  const btn = document.createElement('button');
-  btn.type = 'button';
   btn.className = 'm-card';
-  if (compact) {
-    btn.classList.add('m-card--compact');
-  }
-  if (selected) {
-    btn.classList.add('m-card--selected');
-  }
-  if (dualUseSelected) {
-    btn.classList.add('m-card--dual-use');
-  }
+  if (compact) btn.classList.add('m-card--compact');
+  if (selected) btn.classList.add('m-card--selected');
+  if (dualUseSelected) btn.classList.add('m-card--dual-use');
+
+  btn.disabled = !interactive;
   if (!interactive) {
-    btn.disabled = true;
     btn.setAttribute('aria-disabled', 'true');
+  } else {
+    btn.removeAttribute('aria-disabled');
   }
+
   if (testId !== undefined) {
     btn.setAttribute('data-testid', testId);
   }
+  if (card !== null) {
+    btn.setAttribute('data-card-id', card.id);
+  } else {
+    btn.removeAttribute('data-card-id');
+  }
 
-  // Hidden face-down card back
+  btn.replaceChildren();
+
   if (card === null) {
     btn.classList.add('m-card--back');
     btn.setAttribute('data-face-down', 'true');
     btn.setAttribute('aria-label', 'Carta coperta');
-
-    const backWrap = document.createElement('span');
-    backWrap.className = 'm-card__back-pattern';
-    backWrap.append(createCardBackSvg(compact ? 18 : 26));
-    btn.append(backWrap);
-    return btn;
+    btn.append(createCardBackSvg(compact ? 18 : 26));
+    return;
   }
 
   if (card.house !== null) {
     btn.setAttribute('data-house', card.house);
     btn.classList.add(`m-card--${card.house}`);
+  } else {
+    btn.removeAttribute('data-house');
   }
+
   if (card.kind === 'black_market') {
     btn.classList.add('m-card--black-market');
   } else if (card.kind === 'jolly_eco' || card.kind === 'jolly_ladro') {
     btn.classList.add('m-card--jolly');
     btn.setAttribute('data-jolly', card.kind);
   }
+
   if (faceDown) {
     btn.setAttribute('data-face-down', 'true');
-    btn.classList.add('m-card--owner-facedown');
+  } else {
+    btn.removeAttribute('data-face-down');
   }
 
   btn.setAttribute('aria-label', describeCardItalian(card, faceDown));
@@ -82,37 +92,31 @@ export function createCardElement(options: CardElementOptions): HTMLButtonElemen
   const valueEl = document.createElement('span');
   valueEl.className = 'm-card__value';
   valueEl.textContent =
-    card.kind === 'jolly_eco'
-      ? 'E'
-      : card.kind === 'jolly_ladro'
-        ? 'L'
-        : String(card.value);
+    card.kind === 'jolly_eco' ? 'E' : card.kind === 'jolly_ladro' ? 'L' : String(card.value);
   topRow.append(valueEl);
 
   const deployCost = getDeployCost(card);
   if (deployCost > 0) {
     const costEl = document.createElement('span');
     costEl.className = 'm-card__cost';
-    costEl.textContent = `${deployCost}V`;
-    costEl.title = `Costo schieramento: ${deployCost} Vex`;
+    costEl.textContent = `${deployCost}`;
+    costEl.setAttribute('aria-label', `Costo ${deployCost} Vex`);
     topRow.append(costEl);
   }
 
   const centerEl = document.createElement('span');
   centerEl.className = 'm-card__center';
   if (card.kind === 'jolly_eco' || card.kind === 'jolly_ladro') {
-    centerEl.append(createJokerSvg(card.kind, compact ? 16 : 22));
+    centerEl.append(createJokerSvg(card.kind, compact ? 14 : 22));
     const badge = document.createElement('span');
-    badge.className = 'm-card__badge m-card__badge--jolly';
+    badge.className = 'm-card__badge';
     badge.textContent = card.kind === 'jolly_eco' ? 'ECO' : 'LADRO';
     centerEl.append(badge);
   } else if (card.house !== null) {
-    centerEl.append(createHouseSvg(card.house, compact ? 16 : 22));
+    centerEl.append(createHouseSvg(card.house, compact ? 14 : 20));
     const badge = document.createElement('span');
     badge.className = 'm-card__badge';
-    badge.textContent = compact
-      ? HOUSE_POWERS[card.house].badge
-      : `${HOUSE_LABELS[card.house]} ${HOUSE_POWERS[card.house].badge}`;
+    badge.textContent = compact ? HOUSE_POWERS[card.house].short : HOUSE_LABELS[card.house];
     centerEl.append(badge);
   }
 
@@ -124,6 +128,4 @@ export function createCardElement(options: CardElementOptions): HTMLButtonElemen
     hiddenTag.textContent = 'COPERTA';
     btn.append(hiddenTag);
   }
-
-  return btn;
 }

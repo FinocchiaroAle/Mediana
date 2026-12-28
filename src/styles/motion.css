@@ -1,137 +1,218 @@
-/* 60fps Motion System (transform and opacity only, M3 emphasized easing) */
-
-:root {
-  --ease-emphasized: cubic-bezier(0.2, 0, 0, 1);
-  --dur-micro: 160ms;
-  --dur-sheet: 260ms;
-  --dur-flip: 420ms;
-  --dur-combo: 180ms;
+@keyframes homeFloatA {
+  0%,
+  100% {
+    transform: translate3d(-44px, 6px, 0) rotate(-11deg);
+  }
+  50% {
+    transform: translate3d(-46px, -4px, 0) rotate(-9deg);
+  }
 }
 
-.btn,
-.pill-btn,
-.icon-btn,
-.m-card,
-.lane-slot--targetable {
-  transition:
-    transform var(--dur-micro) var(--ease-emphasized),
-    opacity var(--dur-micro) var(--ease-emphasized);
+@keyframes homeFloatB {
+  0%,
+  100% {
+    transform: translate3d(0, -6px, 0) rotate(0deg);
+  }
+  50% {
+    transform: translate3d(0, 4px, 0) rotate(1.5deg);
+  }
 }
 
-.btn:active:not(:disabled),
-.pill-btn:active:not(:disabled),
-.icon-btn:active:not(:disabled) {
-  transform: scale(0.97);
+@keyframes homeFloatC {
+  0%,
+  100% {
+    transform: translate3d(44px, 8px, 0) rotate(11deg);
+  }
+  50% {
+    transform: translate3d(46px, -2px, 0) rotate(9deg);
+  }
+}
+
+@keyframes cardSheen {
+  0%,
+  65% {
+    transform: translateX(-80%);
+    opacity: 0;
+  }
+  78% {
+    opacity: 0.65;
+  }
+  100% {
+    transform: translateX(85%);
+    opacity: 0;
+  }
+}
+
+@keyframes sheetSlideUp {
+  from {
+    transform: translateY(28px);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+@keyframes flipReveal {
+  0% {
+    transform: perspective(600px) rotateY(90deg) scale(0.95);
+    opacity: 0.7;
+  }
+  100% {
+    transform: perspective(600px) rotateY(0deg) scale(1);
+    opacity: 1;
+  }
+}
+
+.home-showcase-card {
+  position: absolute;
+  width: 78px;
+  pointer-events: none;
+}
+
+.home-showcase-card--1 {
+  animation: homeFloatA 4.8s ease-in-out infinite;
+}
+
+.home-showcase-card--2 {
+  z-index: 2;
+  animation: homeFloatB 5.4s ease-in-out infinite;
+}
+
+.home-showcase-card--3 {
+  animation: homeFloatC 5.1s ease-in-out infinite;
 }
 
 .bottom-sheet--entering {
-  animation: sheet-enter var(--dur-sheet) var(--ease-emphasized) both;
-}
-
-.sheet-backdrop--entering {
-  animation: backdrop-fade var(--dur-sheet) var(--ease-emphasized) both;
+  animation: sheetSlideUp 260ms cubic-bezier(0.2, 0, 0, 1);
 }
 
 .m-card--flipping {
-  animation: card-flip var(--dur-flip) var(--ease-emphasized) both;
+  animation: flipReveal 380ms cubic-bezier(0.2, 0, 0, 1);
 }
 
-.lane-reveal-banner {
-  animation: combo-crescendo var(--dur-combo) var(--ease-emphasized) both;
+/* Turn-of-day atmospheric backdrop wash (Shift 1 -> final Turno opacity layer) */
+.day-backdrop {
+  position: fixed;
+  inset: 0;
+  max-width: 480px;
+  margin: 0 auto;
+  pointer-events: none;
+  z-index: 0;
+  background: radial-gradient(circle at 50% 10%, rgba(227, 174, 111, 0.11), transparent 62%);
+  transition: opacity 420ms ease;
 }
 
-.lane-pot-chip--dropped {
-  animation: chip-drop 260ms var(--ease-emphasized) both;
+/* Reveal vignette */
+.reveal-vignette {
+  position: fixed;
+  inset: 0;
+  max-width: 480px;
+  margin: 0 auto;
+  pointer-events: none;
+  z-index: 30;
+  background: radial-gradient(circle at center, transparent 40%, rgba(0, 0, 0, 0.56) 100%);
+  opacity: 0;
+  transition: opacity 260ms ease;
 }
 
-@keyframes sheet-enter {
-  from {
-    opacity: 0;
-    transform: translateY(28px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
+.reveal-vignette--active {
+  opacity: 1;
 }
 
-@keyframes backdrop-fade {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
+/* Particle dot & ripple wave (FX overlay) */
+.fx-particle {
+  position: fixed;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  pointer-events: none;
 }
 
-@keyframes card-flip {
-  0% {
-    transform: scaleX(1);
-    opacity: 0.85;
-  }
-  50% {
-    transform: scaleX(0.06);
-    opacity: 0.95;
-  }
-  100% {
-    transform: scaleX(1);
-    opacity: 1;
-  }
+.fx-wave {
+  position: fixed;
+  border-radius: var(--radius-lg);
+  pointer-events: none;
 }
 
-@keyframes combo-crescendo {
-  from {
-    opacity: 0;
-    transform: scale(0.94) translateY(4px);
-  }
-  to {
-    opacity: 1;
-    transform: scale(1) translateY(0);
-  }
+/* Spotlight tutorial overlay */
+.spotlight-overlay {
+  position: fixed;
+  inset: 0;
+  max-width: 480px;
+  margin: 0 auto;
+  z-index: 75;
+  pointer-events: none;
 }
 
-@keyframes chip-drop {
-  0% {
-    opacity: 0;
-    transform: translateY(-10px) scale(0.82);
-  }
-  65% {
-    opacity: 1;
-    transform: translateY(2px) scale(1.06);
-  }
-  100% {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
+.spotlight-cutout {
+  position: fixed;
+  border-radius: var(--radius-md);
+  box-shadow: 0 0 0 9999px rgba(10, 8, 7, 0.74), 0 0 0 3px var(--accent);
+  pointer-events: none;
+  transition: transform 240ms cubic-bezier(0.2, 0, 0, 1), opacity 200ms ease;
+}
+
+.spotlight-banner {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(336px, calc(100vw - 24px));
+  background: var(--surface);
+  color: var(--text);
+  border-radius: var(--radius-lg);
+  padding: 12px 14px;
+  box-shadow: var(--shadow-lift), inset 0 0 0 1.5px var(--accent);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  pointer-events: auto;
+  z-index: 76;
+}
+
+.spotlight-banner__copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.spotlight-banner__copy strong {
+  font-size: 0.76rem;
+  color: var(--accent);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.spotlight-banner__copy span {
+  font-size: 0.92rem;
+  font-weight: 700;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  :root {
-    --dur-micro: 0ms;
-    --dur-sheet: 0ms;
-    --dur-flip: 0ms;
-    --dur-combo: 0ms;
+  .home-showcase-card--1,
+  .home-showcase-card--2,
+  .home-showcase-card--3,
+  .m-card--black-market::after,
+  .m-card--jolly::after,
+  .bottom-sheet--entering,
+  .m-card--flipping {
+    animation: none !important;
   }
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
+  .btn,
+  .m-card,
+  .lane-pod__tint {
     transition-duration: 0.01ms !important;
   }
 }
 
-:root[data-reduced-motion='true'] {
-  --dur-micro: 0ms;
-  --dur-sheet: 0ms;
-  --dur-flip: 0ms;
-  --dur-combo: 0ms;
-}
-
-:root[data-reduced-motion='true'] *,
-:root[data-reduced-motion='true'] *::before,
-:root[data-reduced-motion='true'] *::after {
-  animation-duration: 0.01ms !important;
-  animation-iteration-count: 1 !important;
-  transition-duration: 0.01ms !important;
+[data-reduced-motion='true'] .home-showcase-card--1,
+[data-reduced-motion='true'] .home-showcase-card--2,
+[data-reduced-motion='true'] .home-showcase-card--3,
+[data-reduced-motion='true'] .m-card--black-market::after,
+[data-reduced-motion='true'] .m-card--jolly::after,
+[data-reduced-motion='true'] .bottom-sheet--entering,
+[data-reduced-motion='true'] .m-card--flipping {
+  animation: none !important;
 }

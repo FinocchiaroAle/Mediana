@@ -20,7 +20,7 @@ describe('M0 repository foundation', () => {
     const html = readFileSync(resolve(process.cwd(), 'index.html'), 'utf8');
 
     expect(html).toContain('lang="it"');
-    expect(html).toContain('data-theme="pastello-alba"');
+    expect(html).toContain('data-theme="biscotto"');
     expect(html).toContain('viewport-fit=cover');
   });
 });

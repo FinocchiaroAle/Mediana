@@ -11,23 +11,56 @@ import type {
   RelicId,
 } from '../engine/types.ts';
 
-export type ThemeId =
-  | 'pastello-alba'
-  | 'sabbia-notturna'
-  | 'salvia'
-  | 'ardesia'
-  | 'indaco'
-  | 'mono';
+export type ThemeId = 'biscotto' | 'grafite' | 'oceano' | 'smeraldo';
+
+export interface ThemeMeta {
+  readonly id: ThemeId;
+  readonly name: string;
+  readonly desc: string;
+  readonly themeColor: string;
+  readonly swatches: readonly [string, string, string, string];
+}
+
+export const THEMES: readonly ThemeMeta[] = [
+  {
+    id: 'biscotto',
+    name: 'Biscotto',
+    desc: 'Espresso caldo opaco',
+    themeColor: '#171210',
+    swatches: ['#171210', '#2c201a', '#bb8e6f', '#f5ebdf'],
+  },
+  {
+    id: 'grafite',
+    name: 'Grafite',
+    desc: 'Pietra scura neutra',
+    themeColor: '#111214',
+    swatches: ['#111214', '#24272c', '#d8dce3', '#f3f5f8'],
+  },
+  {
+    id: 'oceano',
+    name: 'Oceano',
+    desc: 'Abisso blu velluto',
+    themeColor: '#0f1621',
+    swatches: ['#0f1621', '#1e2c42', '#89b2de', '#edf4fc'],
+  },
+  {
+    id: 'smeraldo',
+    name: 'Smeraldo',
+    desc: 'Giada e bosco cupo',
+    themeColor: '#0f1714',
+    swatches: ['#0f1714', '#1f3029', '#80c49e', '#ecf7f1'],
+  },
+];
 
 export const PHASE_LABELS: Readonly<Record<Phase, string>> = {
-  relic_draft: 'Scelta Reliquie',
+  relic_draft: 'Reliquia',
   alba: 'Alba',
   draft: 'Draft',
   mercato_nero: 'Mercato Nero',
   schieramento: 'Schieramento',
   scommesse: 'Scommesse',
   rivelazione: 'Rivelazione',
-  discard_excess: 'Scarto Eccesso',
+  discard_excess: 'Scarto',
   raddoppio_choice: 'Raddoppio',
   game_over: 'Fine Partita',
 };
@@ -39,61 +72,45 @@ export const HOUSE_LABELS: Readonly<Record<House, string>> = {
   notte: 'Notte',
 };
 
-export const HOUSE_POWERS: Readonly<Record<House, { readonly badge: string; readonly desc: string }>> = {
-  alba: { badge: '+1V', desc: 'Alla rivelazione ottieni 1 Vex' },
-  zenit: { badge: '+2↑', desc: '+2 Forza se giocata a faccia in su' },
-  tramonto: { badge: '↩', desc: 'Se perdi la corsia torna in mano' },
-  notte: { badge: '+3●', desc: '+3 Forza se giocata coperta' },
+export const HOUSE_POWERS: Readonly<
+  Record<House, { readonly short: string; readonly full: string }>
+> = {
+  alba: { short: '+1 Vex', full: 'Alla rivelazione ti dona +1 fiche Vex.' },
+  zenit: { short: '+2 Forza', full: 'Guadagna +2 Forza extra se schierata scoperta.' },
+  tramonto: { short: 'Ritorna', full: 'Se perdi la fascia torna subito in mano (max 8).' },
+  notte: { short: '+3 Coperta', full: 'Guadagna +3 Forza extra se schierata coperta.' },
 };
 
 export const LAW_INFO: Readonly<Record<LawId, { readonly name: string; readonly desc: string }>> = {
-  quiete: { name: 'Quiete', desc: 'Nessun modificatore di corsia.' },
-  inversione: { name: 'Inversione', desc: 'Vince la Forza più bassa tra chi ha almeno 1 carta.' },
-  risonanza: { name: 'Risonanza', desc: 'Tutti i bonus delle combo valgono doppio.' },
-  silenzio: { name: 'Silenzio', desc: 'I poteri delle Casate sono disattivati.' },
-  strettoia: { name: 'Strettoia', desc: 'Massimo 2 carte per giocatore in questa corsia.' },
+  quiete: { name: 'Quiete', desc: 'Nessun effetto speciale.' },
+  inversione: { name: 'Inversione', desc: 'Vince la Forza più bassa (almeno 1 carta).' },
+  risonanza: { name: 'Risonanza', desc: 'I bonus delle combo raddoppiano.' },
+  silenzio: { name: 'Silenzio', desc: 'I poteri delle Casate sono spenti.' },
+  strettoia: { name: 'Strettoia', desc: 'Massimo 2 carte per giocatore.' },
   umili: { name: 'Umili', desc: 'Le carte di valore 1–4 ricevono +3 Forza.' },
 };
 
 export const EVENT_INFO: Readonly<Record<EventId, { readonly name: string; readonly desc: string }>> = {
-  calma: { name: 'Calma', desc: 'Nessun modificatore in questa Ora.' },
-  marea_alta: { name: 'Marea alta', desc: 'I Vex base dell’Alba raddoppiano (+6 Vex).' },
-  marea_bassa: { name: 'Marea bassa', desc: 'I Vex base dell’Alba si dimezzano (+2 Vex).' },
-  zenit_doro: { name: 'Zenit d’oro', desc: 'La corsia dorata vale 2 Sigilli.' },
+  calma: { name: 'Calma', desc: 'Nessun modificatore al Turno.' },
+  marea_alta: { name: 'Marea alta', desc: 'Rendita iniziale Turno raddoppiata (+6 Vex).' },
+  marea_bassa: { name: 'Marea bassa', desc: 'Rendita iniziale Turno dimezzata (+2 Vex).' },
+  zenit_doro: { name: 'Zenit d’oro', desc: 'La fascia dorata vale 2 Sigilli.' },
 };
 
 export const RELIC_INFO: Readonly<Record<RelicId, { readonly name: string; readonly desc: string }>> = {
   scambio: {
     name: 'Scambio',
-    desc: '1 volta per Ora, al posto di schierare, scambia 1 tua carta scoperta con 1 avversaria nella stessa corsia.',
+    desc: '1 volta per Turno, scambia 1 tua carta scoperta con una avversaria nella stessa fascia.',
   },
-  clessidra: {
-    name: 'Clessidra',
-    desc: 'Ottieni +1 Vex extra a ogni Alba.',
-  },
-  specchio: {
-    name: 'Specchio',
-    desc: 'Le tue combo Coppia valgono +7 Forza invece di +4.',
-  },
-  bussola: {
-    name: 'Bussola',
-    desc: 'Le tue Scale accettano un salto di 1 valore (es. 2-4-5).',
-  },
-  velo: {
-    name: 'Velo',
-    desc: 'Le tue carte giocate coperte ottengono +1 Forza.',
-  },
-  corona: {
-    name: 'Corona',
-    desc: '+4 Forza fissa nella corsia scelta all’ottenimento della Reliquia.',
-  },
-  fiche_doro: {
-    name: 'Fiche d’oro',
-    desc: 'Quando vinci una puntata contesa o contro il Custode, ricevi +2 Vex.',
-  },
+  clessidra: { name: 'Clessidra', desc: 'Ricevi +1 fiche Vex extra all’inizio di ogni Turno.' },
+  specchio: { name: 'Specchio', desc: 'Le tue combo Coppia valgono +7 Forza invece di +4.' },
+  bussola: { name: 'Bussola', desc: 'Le tue Scale accettano un salto di 1 valore (es. 2–4–5).' },
+  velo: { name: 'Velo', desc: 'Le tue carte schierate coperte ottengono +1 Forza.' },
+  corona: { name: 'Corona', desc: '+4 Forza fissa nella fascia scelta quando ottieni questa Reliquia.' },
+  fiche_doro: { name: 'Fiche d’oro', desc: 'Ogni puntata contesa vinta assegna +2 Vex extra.' },
   lanterna: {
     name: 'Lanterna',
-    desc: '1 volta per Ora puoi guardare gratuitamente 1 carta coperta avversaria.',
+    desc: '1 volta per Turno puoi sbirciare gratuitamente 1 carta coperta avversaria.',
   },
 };
 
@@ -105,16 +122,23 @@ export const COMBO_LABELS: Readonly<Record<ComboName, string>> = {
 };
 
 export const MODE_LABELS: Readonly<Record<GameMode, string>> = {
-  solitaire: 'Solitario (1G vs Custode)',
+  solitaire: 'Solitario',
   '2p': '2 Giocatori',
-  '3p': '3 Giocatori (FFA)',
-  '4p': '4 Giocatori (FFA)',
+  '3p': '3 Giocatori',
+  '4p': '4 Giocatori',
 };
 
-export const DURATION_LABELS: Readonly<Record<DurationPreset, string>> = {
-  short: 'Breve · 4 Ore',
-  medium: 'Media · 6 Ore',
-  long: 'Lunga · 8 Ore',
+export const MODE_SUBLABELS: Readonly<Record<GameMode, string>> = {
+  solitaire: 'Vs Custode',
+  '2p': 'Duello',
+  '3p': '3 fasce FFA',
+  '4p': '4 fasce FFA',
+};
+
+export const DURATION_LABELS: Readonly<Record<DurationPreset, { readonly name: string; readonly turns: string }>> = {
+  short: { name: 'Breve', turns: '4 Turni' },
+  medium: { name: 'Media', turns: '6 Turni' },
+  long: { name: 'Lunga', turns: '8 Turni' },
 };
 
 export const AI_TIER_LABELS: Readonly<Record<AITier, string>> = {
@@ -123,82 +147,48 @@ export const AI_TIER_LABELS: Readonly<Record<AITier, string>> = {
   oracolo: 'Oracolo',
 };
 
-export const THEME_LABELS: Readonly<Record<ThemeId, { readonly name: string; readonly desc: string }>> = {
-  'pastello-alba': { name: 'Pastello Alba', desc: 'Chiaro · Terracotta morbido' },
-  'sabbia-notturna': { name: 'Sabbia Notturna', desc: 'Scuro · Carbone e pesca' },
-  salvia: { name: 'Salvia', desc: 'Chiaro · Verde polvere' },
-  ardesia: { name: 'Ardesia', desc: 'Scuro · Blu-grigio e menta' },
-  indaco: { name: 'Indaco', desc: 'Chiaro · Lilla e indaco' },
-  mono: { name: 'Mono', desc: 'Alto contrasto · Scala di grigi' },
-};
-
 export function describeCardItalian(card: Card, faceDown = false): string {
   if (card.kind === 'jolly_eco') {
-    return 'Jolly Eco, costo 0 Vex, raddoppia una combo nella corsia';
+    return 'Jolly Eco: raddoppia la tua combo più alta nella fascia (costo gioco 0 Vex).';
   }
   if (card.kind === 'jolly_ladro') {
-    return 'Jolly Ladro, costo 0 Vex, copia il miglior bonus combo avversario';
+    return 'Jolly Ladro: copia il miglior bonus combo avversario nella fascia (costo gioco 0 Vex).';
   }
   const houseName = card.house !== null ? HOUSE_LABELS[card.house] : '';
-  const prefix = faceDown ? 'Carta coperta: ' : '';
-  const power = card.house !== null ? `, ${HOUSE_POWERS[card.house].desc}` : '';
+  const prefix = faceDown ? 'Coperta · ' : '';
+  const power = card.house !== null ? ` — ${HOUSE_POWERS[card.house].full}` : '';
   return `${prefix}${card.value} ${houseName}${power}`;
 }
 
-export interface RulesSection {
-  readonly id: string;
+export interface GuideSection {
   readonly title: string;
-  readonly body: readonly string[];
+  readonly summary: string;
 }
 
-export const RULES_SECTIONS: readonly RulesSection[] = [
+export const QUICK_GUIDE_SECTIONS: readonly GuideSection[] = [
   {
-    id: 'fasi',
-    title: 'Fasi dell’Ora',
-    body: [
-      'Ogni partita dura 4, 6 o 8 Ore. Si parte con 10 Vex e il primo giocatore ruota in senso orario.',
-      '1. Alba: +3 Vex (tetto 30 alle entrate d’Alba), si scoprono Leggi correnti/prossime e l’Evento successivo.',
-      '2. Draft: mercato scoperto con +2 carte extra, scelta a serpentina (5 carte nell’Ora 1, 3 nelle successive; mano max 8).',
-      '3. Mercato nero: 3 offerte scoperte; ciascuno può acquistarne al massimo 1 (costo di schieramento già pagato).',
-      '4. Schieramento: a turni gioca 1 carta in una corsia (max 1 coperta per Ora) oppure Passa. Uso doppio: scarta carte dalla mano per pagare costi (1 Vex a carta).',
-      '5. Scommesse: apri 1–5 Vex o All-in su una corsia contesa; gli altri possono chiamare, rilanciare (max 1 rilancio fino a +3 Vex) o lasciare.',
-      '6. Rivelazione: si risolve dall’alto in basso. La vittoria assegna 1 Sigillo (2 nell’ultima Ora o con Zenit d’oro) e il piatto.',
-    ],
+    title: 'Obiettivo del gioco',
+    summary:
+      'Schiera fino a 3 carte per fascia, combina Casate e valori per accumulare Forza, scommetti fiche Vex e vinci più Sigilli entro l’ultimo Turno (che vale sempre doppio!).',
   },
   {
-    id: 'forza',
-    title: 'Forza, Casate e Combo',
-    body: [
-      'Ordine fisso: (1) Valori base + Umili → (2) Poteri Casata → (3) Reliquie → (4) Combo → (5) Jolly.',
-      'Casate: Alba (+1 Vex alla rivelazione), Zenit (+2 Forza scoperta), Tramonto (torna in mano se perdi), Notte (+3 Forza coperta).',
-      'Combo: Coppia (+4), Scala 3 valori consecutivi (+7), Affinità 2 stessa Casata (+3), Dominio 3 stessa Casata (+8, sostituisce Affinità).',
-      'Jolly: prima Jolly Eco (raddoppia una tua combo), poi Jolly Ladro (copia il miglior bonus combo avversario non foldato).',
-    ],
+    title: 'Le 4 Casate',
+    summary:
+      'Alba (+1 Vex alla rivelazione), Zenit (+2 Forza se scoperta), Tramonto (torna in mano se perdi la fascia), Notte (+3 Forza se coperta).',
   },
   {
-    id: 'leggi-eventi',
-    title: 'Leggi ed Eventi',
-    body: [
-      'Leggi di corsia: Quiete (nessun effetto), Inversione (vince la Forza più bassa), Risonanza (combo ×2), Silenzio (poteri Casata disattivati), Strettoia (max 2 carte per giocatore), Umili (+3 Forza alle carte 1–4).',
-      'Eventi annunciati un’Ora prima: Calma, Marea alta (Alba ×2 = +6 Vex), Marea bassa (Alba ÷2 per eccesso = +2 Vex), Zenit d’oro (corsia indicata vale 2 Sigilli).',
-    ],
+    title: 'Combo di fascia',
+    summary:
+      'Coppia (+4, 2 valori uguali) · Scala (+7, 3 valori consecutivi) · Affinità (+3, 2 della stessa Casata) · Dominio (+8, 3 della stessa Casata).',
   },
   {
-    id: 'reliquie-scommesse',
-    title: 'Reliquie, All-in e Raddoppio',
-    body: [
-      'All’inizio delle Ore 2 e 4 si scoprono Reliquie (giocatori + 2) e ciascuno ne sceglie 1.',
-      'All-in: eccesso non coperto restituito subito; se qualcuno vede e vinci, il banco aggiunge un premio pari alla puntata coperta.',
-      'Raddoppio: dopo aver vinto un piatto prima dell’ultima Ora, puoi lasciarlo sulla corsia; se la vinci di nuovo nell’Ora successiva incassi il doppio.',
-    ],
+    title: 'Doppio Uso & Mercato Nero',
+    summary:
+      'Scarta carte dalla mano durante Schieramento o Scommesse per pagare costi (+1 Vex per carta). Nel Mercato Nero trovi 11, 12 e Jolly già pronti senza costi extra di posa.',
   },
   {
-    id: 'custode',
-    title: 'Solitario: il Custode',
-    body: [
-      'Sfidi il Custode su 3 corsie con bersaglio Forza visibile (parte da 7 con scarti -2 / 0 / +2 per corsia e +1 ogni Ora). Obiettivo: 2 × Ore Sigilli (8, 12 o 16).',
-      'Puoi scommettere 1–5 Vex o All-in su una corsia: in Rivelazione il Custode pesca un rinforzo dal sacchetto {0, 0, 2, 2, 4, 4}. Se superi il totale vinci 2× i Vex.',
-      'Le vittorie contro il Custode sbloccano progressivamente Bussola, Fiche d’oro e Jolly Ladro.',
-    ],
+    title: 'Regole Avanzate (opzionali)',
+    summary:
+      'Attivale in Nuova Partita per aggiungere Leggi speciali di fascia, Eventi globali ad ogni Turno e scelta Raddoppio sui piatti vinti.',
   },
 ];
