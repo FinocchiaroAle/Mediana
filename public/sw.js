@@ -1,4 +1,4 @@
-const CACHE_NAME = 'meridiana-cache-v4';
+const CACHE_NAME = 'meridiana-cache-v5';
 const CORE_ASSETS = [
   './',
   './index.html',
@@ -88,6 +88,27 @@ self.addEventListener('fetch', (event) => {
   }
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) {
+    return;
+  }
+
+  // Network-first for HTML navigations so new deploys appear immediately online
+  if (req.mode === 'navigate') {
+    event.respondWith(
+      fetch(req)
+        .then((res) => {
+          if (res && res.ok && res.type === 'basic') {
+            const copy = res.clone();
+            void caches.open(CACHE_NAME).then((cache) => cache.put(req, copy));
+          }
+          return res;
+        })
+        .catch(() =>
+          caches
+            .match(req, { ignoreVary: true })
+            .then((cached) => cached || caches.match('./index.html', { ignoreVary: true }))
+            .then((cached) => cached || new Response('', { status: 504, statusText: 'Offline' })),
+        ),
+    );
     return;
   }
 
