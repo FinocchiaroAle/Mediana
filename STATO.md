@@ -4,11 +4,13 @@
 > Aggiornato ad ogni commit e push.
 
 ## Stato attuale
-- **Fase corrente:** **Fase 2 COMPLETATA -> Avvio Fase 3 (Account, Profilo, Progressione e Supabase)**
+- **Fase corrente:** **Fasi 3 & 4 COMPLETATE -> Avvio Fase 5 (3 giri completi di revisione, E2E obbligatori, Lighthouse e Rilascio)**
 - **Branch attivo:** `restyle`
 - **Completato finora:**
-  - **Fase 1:** `/lab`, design system token 4px, carte collezionabili e fiche poker SVG, plancia orizzontale zero-scroll (`360×640`, `390×844`, `430×932`), quality-gate `8/8`.
-  - **Fase 2:** Splash animato meridiana (`<= 1.15 s` saltabile, `src/ui/splash.ts`), schermata Benvenuto primo avvio (`src/ui/welcomeScreen.ts`), avatar geometrico SVG (`src/ui/avatar.ts`), Home con chip profilo + nav inferiore (`Home`, `Amici` con badge, `Profilo`), musica ambiente Web Audio opt-in (`src/audio/synth.ts`), transizione schermate `300 ms` (`playScreenTransition`), riepilogo fine partita a contatori animati + XP/obiettivi (`renderGameOverSheet`), tutorial giocato blindato anti-blocco (`src/ui/playableTutorial.ts`) fino a Rivelazione completa.
+  - **Fase 1:** `/lab`, design system token 4px, carte & fiche SVG, plancia orizzontale zero-scroll.
+  - **Fase 2:** Splash meridiana (`<= 1.15 s` saltabile), Welcome screen, avatar geometrico componibile, Home con pill profilo & nav inferiore, musica ambiente Web Audio, riepilogo animato, tutorial anti-blocco.
+  - **Fase 3:** `@supabase/supabase-js` in lazy-load (`chunk` separato `58.11 KB` gzip; caricamento iniziale `~110.3 KB < 250 KB`), migrazioni SQL + RLS strict + `delete_my_account()` + script verifica `rls_security.sql`, progressione/XP/12 obiettivi/storico 20 partite (`src/progression/profileData.ts`), adapter unificato locale + Supabase (`src/backend/`), Auth & Profilo completo, guida `SUPABASE_SETUP.md`.
+  - **Fase 4:** Schermata Amici completa (`src/ui/friendsScreen.ts`): ricerca per nome/codice amico, richieste in ingresso/uscita + badge nav, presenza online/ultimo accesso, confronto profilo amico, classifica fra amici per vittorie/livello, rimozione/blocco, stati vuoti ed errori rete offline/pausa con Riprova.
 
 ## Prossimo passo esatto
-- **Fase 3:** Installare `@supabase/supabase-js` in lazy-load dinamico, creare migrazioni SQL + RLS + test sicurezza in `supabase/`, progressione/XP/12 obiettivi/storico 20 partite (`src/progression/profileData.ts`), adapter unificato locale + Supabase (`src/backend/`), schermate Account e Profilo e guida `SUPABASE_SETUP.md`.
+- **Fase 5:** Suite Playwright completa (`tests/e2e/full-flows.spec.ts` + aggiornamento `smoke.spec.ts`/`quality-gate.spec.ts` per ospite/registrato, 2G/4G/Solitario, 1/8 carte, offline/rete lenta, tutorial, account+amici+blocco+elimina, `CPU 4×`), 3 giri completi di revisione visiva (`REVIEW_ROUNDS.md`) con ispezione reale degli screenshot e video turno finale, Lighthouse, merge su `main` e verifica deploy live.

@@ -10,9 +10,11 @@ import {
 import { createInitialGame, stepGame, toPublicView } from '../engine/index.ts';
 import type {
   Card,
+  ComboName,
   DomainEvent,
   GameAction,
   GameState,
+  House,
   LaneRevealBreakdown,
   PublicGameView,
   RelicId,
@@ -84,11 +86,37 @@ import {
   renderRaddoppioSheet,
   renderRelicDraftSheet,
   renderSettingsSheet,
+  type GameOverRewardSummary,
   type HomeTab,
 } from './sheets.ts';
 import { renderSplashOverlay } from './splash.ts';
 import { renderWelcomeScreen } from './welcomeScreen.ts';
 import { playScreenTransition } from '../motion/choreographies.ts';
+import {
+  backendService,
+  BackendError,
+  type AccountProfile,
+  type AccountSessionData,
+  type FriendSnapshot,
+  type FriendSummary,
+} from '../backend/backendService.ts';
+import {
+  computeLevelInfo,
+  EMPTY_PROGRESSION,
+  loadProgression,
+  mergeProfilesLossless,
+  recordProgressionAfterMatch,
+  saveProgression,
+  type ProgressionProfile,
+} from '../progression/profileData.ts';
+import { renderAuthSheet, type AuthMode } from './authScreens.ts';
+import {
+  renderFriendsTabBody,
+  renderFriendDetailSheet,
+  type LeaderboardSort,
+} from './friendsScreen.ts';
+import { renderProfileTabBody } from './profileScreen.ts';
+import { DEFAULT_AVATAR } from './avatar.ts';
 
 type OverlayKind =
   | 'none'
@@ -97,7 +125,9 @@ type OverlayKind =
   | 'guide'
   | 'settings'
   | 'inspector_card'
-  | 'inspector_lane';
+  | 'inspector_lane'
+  | 'auth'
+  | 'friend_detail';
 
 export class MeridianaApp {
   private readonly root: HTMLElement;
@@ -130,6 +160,25 @@ export class MeridianaApp {
   private settings: UserSettings = loadSettings();
   private musicEnabled: boolean = loadMusicEnabled();
   private stats: AllModeStats = loadStats();
+  private progression: ProgressionProfile = loadProgression();
+  private accountSession: AccountProfile | null = null;
+  private authOverlayMode: AuthMode = 'login';
+  private friendSnapshot: FriendSnapshot = { friends: [], requests: [] };
+  private friendsLoading = false;
+  private friendsError: string | null = null;
+  private leaderboardSort: LeaderboardSort = 'wins';
+  private selectedFriend: FriendSummary | null = null;
+  private profileEditMode = false;
+  private deleteConfirmMode = false;
+
+  private matchStartMs = Date.now();
+  private matchCombos = new Set<ComboName>();
+  private matchHouses = new Set<House>();
+  private matchUsedJolly = false;
+  private matchBetsWon = 0;
+  private matchAllInWin = false;
+  private lastGameOverRewards: GameOverRewardSummary | null = null;
+
   private showSplash = false;
   private knownHandIds = new Set<string>();
   private tutorialActive = false;
@@ -203,16 +252,96 @@ export class MeridianaApp {
     });
 
     this.render();
+    void this.hydrateSession();
+  }
+
+  private async hydrateSession(): Promise<void> {
+    const sess = await backendService.getCurrentSession();
+    if (sess !== null) {
+      this.applyAuthenticatedSession(sess, false);
+      await this.refreshFriends(false);
+    }
+  }
+
+  private applyAuthenticatedSession(sess: AccountSessionData, transitionHome = true): void {
+    const merged = mergeProfilesLossless({
+      guest: this.progression,
+      cloud: sess.progression,
+      guestStats: this.stats,
+      cloudStats: sess.stats,
+      guestUnlocks: loadSolitaireUnlocks(),
+      cloudUnlocks: sess.unlocks,
+      cloudAvatar: sess.profile.avatar,
+    });
+    this.accountSession = {
+      ...sess.profile,
+      avatar: merged.avatar,
+      xp: merged.progression.xp,
+      level: computeLevelInfo(merged.progression.xp).level,
+    };
+    this.progression = merged.progression;
+    this.stats = merged.stats;
+    saveProgression(this.progression);
+    try {
+      localStorage.setItem('meridiana:stats', JSON.stringify(this.stats));
+      localStorage.setItem('meridiana:unlocks', JSON.stringify(merged.unlocks));
+    } catch {
+      // Ignore
+    }
+    saveSessionMode('account');
+    this.overlay = 'none';
+    this.profileEditMode = false;
+    this.deleteConfirmMode = false;
+    this.render();
+    if (transitionHome) {
+      playScreenTransition(this.root.querySelector<HTMLElement>('[data-testid="home-screen"]'));
+    }
+  }
+
+  private async refreshFriends(showSpinner = true): Promise<void> {
+    if (this.accountSession === null) return;
+    if (showSpinner) {
+      this.friendsLoading = true;
+      this.friendsError = null;
+      this.render();
+    }
+    try {
+      this.friendSnapshot = await backendService.loadFriends();
+      this.friendsError = null;
+    } catch (err) {
+      this.friendsError =
+        err instanceof BackendError ? err.message : 'Impossibile caricare gli amici.';
+    } finally {
+      this.friendsLoading = false;
+      this.render();
+    }
+  }
+
+  private async syncCloudIfSignedIn(): Promise<void> {
+    if (this.accountSession === null) return;
+    try {
+      await backendService.syncProgress({
+        progression: this.progression,
+        stats: this.stats,
+        unlocks: loadSolitaireUnlocks(),
+        settings: this.settings,
+      });
+    } catch {
+      // Local save is already durable; cloud sync will catch up next time online
+    }
   }
 
   private handleSystemBack(): void {
     if (
       this.overlay === 'inspector_card' ||
       this.overlay === 'inspector_lane' ||
-      this.overlay === 'new_game'
+      this.overlay === 'new_game' ||
+      this.overlay === 'auth' ||
+      this.overlay === 'friend_detail'
     ) {
       this.inspectorCard = null;
       this.inspectorLaneIdx = null;
+      this.selectedFriend = null;
       this.overlay = 'none';
       this.render();
       return;
@@ -384,6 +513,13 @@ export class MeridianaApp {
     this.lastRevealedHumanId = null;
     this.tutorialActive = false;
     this.tutorialPassedSchieramento = false;
+    this.matchStartMs = Date.now();
+    this.matchCombos.clear();
+    this.matchHouses.clear();
+    this.matchUsedJolly = false;
+    this.matchBetsWon = 0;
+    this.matchAllInWin = false;
+    this.lastGameOverRewards = null;
     this.screen = 'game';
     this.overlay = 'none';
     this.router.push('game');
@@ -505,6 +641,16 @@ export class MeridianaApp {
   private dispatchAction(action: GameAction): void {
     if (this.gameState === null) return;
     const prevTurn = this.gameState.ora;
+    if (action.type === 'DEPLOY_CARD' && action.playerId === 0) {
+      const deployedCard = this.gameState.players[action.playerId]?.hand.find((c) => c.id === action.cardId);
+      if (deployedCard !== undefined) {
+        if (deployedCard.house !== null) this.matchHouses.add(deployedCard.house);
+        if (deployedCard.kind === 'jolly_eco' || deployedCard.kind === 'jolly_ladro') {
+          this.matchUsedJolly = true;
+        }
+      }
+    }
+
     const res = stepGame(this.gameState, action);
     if (res.error !== undefined) {
       soundSynth.playError();
@@ -515,6 +661,25 @@ export class MeridianaApp {
     this.gameState = res.state;
     this.resetSelections();
     this.syncSkyPhase(this.gameState);
+
+    const reveals = res.events
+      .filter((e): e is Extract<DomainEvent, { type: 'LANE_REVEALED' }> => e.type === 'LANE_REVEALED')
+      .map((e) => e.breakdown);
+
+    const firstHumanId =
+      res.state.players.find((p) => p.seatType === 'human')?.id ?? res.state.players[0]!.id;
+    for (const bd of reveals) {
+      const hs = bd.playerScores.find((ps) => ps.playerId === firstHumanId);
+      if (hs !== undefined) {
+        for (const c of hs.combos) this.matchCombos.add(c.name);
+      }
+      if (bd.winnerId === firstHumanId && bd.potAwarded > 0) {
+        this.matchBetsWon += 1;
+        if (res.state.lanes[bd.laneIndex]?.allInPlayers.includes(firstHumanId)) {
+          this.matchAllInWin = true;
+        }
+      }
+    }
 
     if (res.state.phase === 'game_over') {
       if (!this.tutorialActive) {
@@ -529,6 +694,41 @@ export class MeridianaApp {
         this.stats = recordMatchResult(res.state.mode, outcome, firstHuman.sigilli);
         if (res.state.mode === 'solitaire' && outcome === 'won') {
           unlockNextSolitaireReward();
+        }
+        const totalPlayedAll =
+          this.stats.solitaire.played +
+          this.stats['2p'].played +
+          this.stats['3p'].played +
+          this.stats['4p'].played;
+        const durationSec = Math.max(1, Math.round((Date.now() - this.matchStartMs) / 1000));
+        const progRes = recordProgressionAfterMatch(
+          {
+            mode: res.state.mode,
+            outcome,
+            sigilli: firstHuman.sigilli,
+            durationSec,
+            betsWonDelta: this.matchBetsWon,
+            hadAllInWin: this.matchAllInWin,
+            usedJolly: this.matchUsedJolly,
+            combosActivated: Array.from(this.matchCombos),
+            housesPlayed: Array.from(this.matchHouses),
+          },
+          totalPlayedAll,
+        );
+        this.progression = progRes.profile;
+        const lvl = computeLevelInfo(this.progression.xp).level;
+        this.lastGameOverRewards = {
+          xpGained: progRes.xpGained,
+          level: lvl,
+          newlyUnlockedLabels: progRes.newlyUnlocked.map((a) => a.title),
+        };
+        if (this.accountSession !== null) {
+          this.accountSession = {
+            ...this.accountSession,
+            xp: this.progression.xp,
+            level: lvl,
+          };
+          void this.syncCloudIfSignedIn();
         }
       }
     } else {
@@ -566,9 +766,7 @@ export class MeridianaApp {
       haptics.tap();
     }
 
-    const reveals = res.events
-      .filter((e): e is Extract<DomainEvent, { type: 'LANE_REVEALED' }> => e.type === 'LANE_REVEALED')
-      .map((e) => e.breakdown);
+    // reveals already extracted before progression hook above
 
     if (reveals.length > 0) {
       this.startReveal(reveals);
@@ -783,6 +981,19 @@ export class MeridianaApp {
         settings: this.settings,
         musicEnabled: this.musicEnabled,
         stats: this.stats,
+        accountSummary: this.accountSession?.username ?? 'Ospite',
+        onOpenAccount: () => {
+          if (this.accountSession === null) {
+            this.authOverlayMode = 'login';
+            this.overlay = 'auth';
+            this.render();
+          } else {
+            this.clearTimers();
+            this.screen = 'home';
+            this.homeTab = 'profile';
+            this.closeOverlayTo('none');
+          }
+        },
         onTheme: (id) => {
           this.settings = { ...this.settings, theme: id };
           saveSettings(this.settings);
@@ -837,6 +1048,48 @@ export class MeridianaApp {
           this.closeOverlayTo('none'),
         );
       }
+    }
+    if (this.overlay === 'auth') {
+      return renderAuthSheet({
+        initialMode: this.authOverlayMode,
+        guestProgression: this.progression,
+        settings: this.settings,
+        onAuthenticated: (sess) => {
+          this.applyAuthenticatedSession(sess, true);
+          this.showToast(`Bentornato, ${sess.profile.username}!`);
+          void this.refreshFriends(false);
+        },
+        onClose: () => this.closeOverlayTo('none'),
+      });
+    }
+    if (this.overlay === 'friend_detail' && this.selectedFriend !== null) {
+      const targetFriend = this.selectedFriend;
+      return renderFriendDetailSheet({
+        friend: targetFriend,
+        selfName: this.accountSession?.username ?? 'Tu',
+        selfStats: this.stats,
+        selfLevel: computeLevelInfo(this.progression.xp).level,
+        onRemove: () => {
+          void backendService.removeFriend(targetFriend.id).then(async () => {
+            this.selectedFriend = null;
+            this.closeOverlayTo('none');
+            this.showToast(`${targetFriend.username} rimosso dagli amici`);
+            await this.refreshFriends(false);
+          });
+        },
+        onBlock: () => {
+          void backendService.blockUser(targetFriend.id).then(async () => {
+            this.selectedFriend = null;
+            this.closeOverlayTo('none');
+            this.showToast(`${targetFriend.username} bloccato`);
+            await this.refreshFriends(false);
+          });
+        },
+        onClose: () => {
+          this.selectedFriend = null;
+          this.closeOverlayTo('none');
+        },
+      });
     }
     return null;
   }
@@ -1408,9 +1661,21 @@ export class MeridianaApp {
 
     if (this.screen === 'home' && loadSessionMode() === null && !this.tutorialActive) {
       const wel = renderWelcomeScreen({
-        onLogin: () => this.showToast('Accesso account in attivazione'),
-        onSignup: () => this.showToast('Registrazione in attivazione'),
-        onGoogle: () => this.showToast('Accesso Google disponibile con Supabase'),
+        onLogin: () => {
+          this.authOverlayMode = 'login';
+          this.openOverlay('auth');
+        },
+        onSignup: () => {
+          this.authOverlayMode = 'signup';
+          this.openOverlay('auth');
+        },
+        onGoogle: () => {
+          void backendService.signInWithGoogle().catch((err) => {
+            this.showToast(
+              err instanceof BackendError ? err.message : 'Accesso Google non configurato.',
+            );
+          });
+        },
         onGuest: () => {
           soundSynth.playSelect();
           saveSessionMode('guest');
@@ -1422,9 +1687,13 @@ export class MeridianaApp {
       this.root.append(wel);
     } else if (this.screen === 'home' || this.gameState === null) {
       const saved = loadSavedMatch();
+      const pendingIn = this.friendSnapshot.requests.filter((r) => r.direction === 'incoming').length;
       this.root.append(
         renderHomeScreen({
           activeTab: this.homeTab,
+          displayName: this.accountSession?.username ?? 'Ospite',
+          avatar: this.accountSession?.avatar ?? DEFAULT_AVATAR,
+          pendingRequestsCount: pendingIn,
           hasSavedMatch: saved !== null,
           savedSubtitle:
             saved !== null
@@ -1452,7 +1721,145 @@ export class MeridianaApp {
             this.homeTab = tab;
             this.render();
             playScreenTransition(this.root.querySelector<HTMLElement>('.home-hero'));
+            if (tab === 'friends' && this.accountSession !== null) {
+              void this.refreshFriends(true);
+            }
           },
+          renderProfileBody: () =>
+            renderProfileTabBody({
+              account: this.accountSession,
+              progression: this.progression,
+              stats: this.stats,
+              unlocks: loadSolitaireUnlocks(),
+              editMode: this.profileEditMode,
+              deleteStepConfirm: this.deleteConfirmMode,
+              onOpenSignup: () => {
+                this.authOverlayMode = 'signup';
+                this.openOverlay('auth');
+              },
+              onOpenLogin: () => {
+                this.authOverlayMode = 'login';
+                this.openOverlay('auth');
+              },
+              onToggleEdit: () => {
+                this.profileEditMode = !this.profileEditMode;
+                this.render();
+              },
+              onSaveProfile: (patch) => {
+                void backendService
+                  .updateProfile(patch)
+                  .then((updated) => {
+                    this.accountSession = updated;
+                    if (patch.username !== undefined) this.profileEditMode = false;
+                    this.showToast('Profilo aggiornato');
+                    this.render();
+                  })
+                  .catch((err) => {
+                    this.showToast(err instanceof BackendError ? err.message : 'Errore profilo');
+                  });
+              },
+              onCopyFriendCode: (code) => {
+                if (typeof navigator !== 'undefined' && navigator.clipboard !== undefined) {
+                  void navigator.clipboard.writeText(code).catch(() => undefined);
+                }
+                this.showToast(`Codice copiato: ${code}`);
+              },
+              onLogout: () => {
+                void backendService.signOut().then(() => {
+                  this.accountSession = null;
+                  this.friendSnapshot = { friends: [], requests: [] };
+                  saveSessionMode(null);
+                  this.homeTab = 'home';
+                  this.render();
+                  this.showToast('Disconnesso');
+                });
+              },
+              onRequestDeleteAccount: () => {
+                this.deleteConfirmMode = true;
+                this.render();
+              },
+              onCancelDeleteAccount: () => {
+                this.deleteConfirmMode = false;
+                this.render();
+              },
+              onConfirmDeleteAccount: () => {
+                void backendService
+                  .deleteAccount()
+                  .then(() => {
+                    this.accountSession = null;
+                    this.friendSnapshot = { friends: [], requests: [] };
+                    this.progression = EMPTY_PROGRESSION;
+                    this.stats = resetStats();
+                    saveProgression(EMPTY_PROGRESSION);
+                    clearActiveMatch();
+                    saveSessionMode(null);
+                    this.homeTab = 'home';
+                    this.deleteConfirmMode = false;
+                    this.render();
+                    this.showToast('Account eliminato definitivamente');
+                  })
+                  .catch((err) => {
+                    this.showToast(
+                      err instanceof BackendError ? err.message : 'Impossibile eliminare account',
+                    );
+                  });
+              },
+            }),
+          renderFriendsBody: () =>
+            renderFriendsTabBody({
+              account: this.accountSession,
+              snapshot: this.friendSnapshot,
+              loading: this.friendsLoading,
+              errorMessage: this.friendsError,
+              sortBy: this.leaderboardSort,
+              onOpenAuth: (m) => {
+                this.authOverlayMode = m;
+                this.openOverlay('auth');
+              },
+              onRetry: () => {
+                void this.refreshFriends(true);
+              },
+              onSendRequest: (q) => {
+                void backendService
+                  .sendFriendRequest(q)
+                  .then(async () => {
+                    this.showToast('Richiesta inviata!');
+                    await this.refreshFriends(false);
+                  })
+                  .catch((err) => {
+                    this.showToast(
+                      err instanceof BackendError ? err.message : 'Richiesta non riuscita',
+                    );
+                  });
+              },
+              onRespondRequest: (id, dec) => {
+                void backendService
+                  .respondFriendRequest(id, dec)
+                  .then(async () => {
+                    this.showToast(
+                      dec === 'accepted'
+                        ? 'Amicizia stretta!'
+                        : dec === 'declined'
+                          ? 'Richiesta rifiutata'
+                          : 'Richiesta annullata',
+                    );
+                    await this.refreshFriends(false);
+                  })
+                  .catch((err) => {
+                    this.showToast(
+                      err instanceof BackendError ? err.message : 'Operazione non riuscita',
+                    );
+                  });
+              },
+              onSelectFriend: (fr) => {
+                this.selectedFriend = fr;
+                this.openOverlay('friend_detail');
+              },
+              onChangeSort: (s) => {
+                this.leaderboardSort = s;
+                this.render();
+              },
+            }),
         }),
       );
     } else {
@@ -1494,6 +1901,7 @@ export class MeridianaApp {
               this.syncSkyPhase(null);
               this.render();
             },
+            this.lastGameOverRewards,
           ),
         );
       } else {

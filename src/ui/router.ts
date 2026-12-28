@@ -1,4 +1,13 @@
-export type NavRoute = 'home' | 'game' | 'new_game' | 'pause' | 'guide' | 'settings' | 'inspector';
+export type NavRoute =
+  | 'home'
+  | 'game'
+  | 'new_game'
+  | 'pause'
+  | 'guide'
+  | 'settings'
+  | 'inspector'
+  | 'auth'
+  | 'friend_detail';
 
 export class AppRouter {
   private readonly onPopClose: () => void;
