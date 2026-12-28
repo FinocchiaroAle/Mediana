@@ -285,9 +285,10 @@ export function renderBettingSheet(options: {
       btn.setAttribute('data-testid', `bet-lane-${lIdx}`);
       const lbl = document.createElement('span');
       lbl.textContent = `Fascia ${lIdx + 1}`;
+      const myLaneCards = (view.lanes[lIdx]?.slotsByPlayer[viewer.id] ?? []).length;
       const info = document.createElement('span');
       info.className = 'pill tabular';
-      info.textContent = `${(view.lanes[lIdx]?.slotsByPlayer[viewer.id] ?? []).length} carte tue`;
+      info.textContent = `${myLaneCards} ${myLaneCards === 1 ? 'carta tua' : 'carte tue'}`;
       btn.append(lbl, info);
       btn.addEventListener('click', () => options.onSelectLane(lIdx));
       laneList.append(btn);

@@ -203,12 +203,17 @@ export function renderGameBoard(ui: BoardUiState, cb: BoardCallbacks): HTMLEleme
     oppStrip.className = 'top-bar__opponents';
     opponents.forEach((opp) => {
       const pill = document.createElement('div');
-      pill.className = `opp-pill${opp.id === view.activePlayerId ? ' opp-pill--active' : ''}`;
+      pill.className = `opp-pill${opponents.length >= 2 ? ' opp-pill--compact' : ''}${
+        opp.id === view.activePlayerId ? ' opp-pill--active' : ''
+      }`;
       pill.setAttribute('data-testid', `opponent-chip-${opp.id}`);
 
       const name = document.createElement('span');
       name.className = 'opp-pill__name';
-      name.textContent = opp.name;
+      name.textContent =
+        opponents.length >= 3
+          ? opp.name.replace('Giocatore ', 'G').replace('IA ', 'IA')
+          : opp.name;
 
       const metrics = document.createElement('span');
       metrics.className = 'opp-pill__metrics tabular';
@@ -228,12 +233,15 @@ export function renderGameBoard(ui: BoardUiState, cb: BoardCallbacks): HTMLEleme
         document.createTextNode(String(opp.vex)),
       );
 
-      const handPair = document.createElement('span');
-      handPair.className = 'metric-pair';
-      handPair.setAttribute('aria-label', `${opp.handCount} carte in mano`);
-      handPair.append(createUiIconSvg('cards', 12), document.createTextNode(String(opp.handCount)));
-
-      metrics.append(sigPair, vexPair, handPair);
+      if (opponents.length >= 3) {
+        metrics.append(sigPair, vexPair);
+      } else {
+        const handPair = document.createElement('span');
+        handPair.className = 'metric-pair';
+        handPair.setAttribute('aria-label', `${opp.handCount} carte in mano`);
+        handPair.append(createUiIconSvg('cards', 12), document.createTextNode(String(opp.handCount)));
+        metrics.append(sigPair, vexPair, handPair);
+      }
       pill.append(name, metrics);
       oppStrip.append(pill);
     });
@@ -568,7 +576,7 @@ export function renderGameBoard(ui: BoardUiState, cb: BoardCallbacks): HTMLEleme
 
   // Hand fan
   const fan = document.createElement('div');
-  fan.className = 'hand-fan';
+  fan.className = `hand-fan${view.viewerHand.length >= 6 ? ' hand-fan--dense' : ''}`;
   fan.setAttribute('data-testid', 'hand-fan');
 
   const totalCards = view.viewerHand.length;

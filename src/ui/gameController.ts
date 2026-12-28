@@ -58,6 +58,11 @@ import {
   renderRelicDraftSheet,
   renderSettingsSheet,
 } from './phaseSheets.ts';
+import {
+  createTutorialGameState,
+  renderSpotlightOverlay,
+  resolveTutorialStep,
+} from './playableTutorial.ts';
 import { AppRouter } from './router.ts';
 
 type OverlayKind = 'none' | 'new_game' | 'pause' | 'guide' | 'settings' | 'inspector';
@@ -90,6 +95,8 @@ export class MeridianaApp {
   private stats: AllModeStats = loadStats();
   private phaseSheetCollapsed = false;
   private knownHandIds = new Set<string>();
+  private tutorialActive = false;
+  private tutorialPassedSchieramento = false;
 
   // Selections
   private draftSelectedCardId: string | null = null;
@@ -163,6 +170,10 @@ export class MeridianaApp {
       return;
     }
     if (this.screen === 'game') {
+      if (this.tutorialActive) {
+        this.exitTutorial();
+        return;
+      }
       this.persistMatch();
       this.clearTimers();
       this.screen = 'home';
@@ -290,18 +301,19 @@ export class MeridianaApp {
       },
     });
     this.lastRevealedHumanId = null;
+    this.tutorialActive = false;
+    this.tutorialPassedSchieramento = false;
     this.screen = 'game';
     this.overlay = 'none';
     this.router.push('game');
     this.resetSelections();
     this.persistMatch();
     this.render();
-    playPhaseBanner(this.fxOverlay, `Turno 1/${this.gameState.totalOre}`);
     this.scheduleAiIfNeeded();
   }
 
   private persistMatch(): void {
-    if (this.gameState !== null && this.gameState.phase !== 'game_over') {
+    if (!this.tutorialActive && this.gameState !== null && this.gameState.phase !== 'game_over') {
       saveActiveMatch({
         version: 1,
         gameState: this.gameState,
@@ -309,6 +321,33 @@ export class MeridianaApp {
         lastSetup: this.lastSetup,
       });
     }
+  }
+
+  private startPlayableTutorial(): void {
+    this.clearTimers();
+    this.matchEpoch += 1;
+    this.cardRegistry.clear();
+    this.knownHandIds.clear();
+    this.resetSelections();
+    this.tutorialActive = true;
+    this.tutorialPassedSchieramento = false;
+    this.gameState = createTutorialGameState();
+    this.lastRevealedHumanId = null;
+    this.screen = 'game';
+    this.overlay = 'none';
+    this.router.push('game');
+    this.render();
+  }
+
+  private exitTutorial(): void {
+    this.clearTimers();
+    this.tutorialActive = false;
+    this.tutorialPassedSchieramento = false;
+    this.gameState = null;
+    this.router.clearAllSilently();
+    this.screen = 'home';
+    this.overlay = 'none';
+    this.render();
   }
 
   private attemptDeploy(cardId: string, laneIndex: number): boolean {
@@ -361,7 +400,7 @@ export class MeridianaApp {
 
   private dispatchAction(action: GameAction): void {
     if (this.gameState === null) return;
-    const prevTurn = this.gameState.ora;
+    const prevPhase = this.gameState.phase;
     const res = stepGame(this.gameState, action);
     if (res.error !== undefined) {
       soundSynth.playError();
@@ -373,20 +412,46 @@ export class MeridianaApp {
     this.resetSelections();
 
     if (res.state.phase === 'game_over') {
-      clearActiveMatch();
-      const firstHuman = res.state.players.find((p) => p.seatType === 'human') ?? res.state.players[0]!;
-      const winners = res.state.winnerIds ?? [];
-      const outcome = res.state.isDraw
-        ? 'drawn'
-        : winners.includes(firstHuman.id)
-          ? 'won'
-          : 'lost';
-      this.stats = recordMatchResult(res.state.mode, outcome, firstHuman.sigilli);
-      if (res.state.mode === 'solitaire' && outcome === 'won') {
-        unlockNextSolitaireReward();
+      if (!this.tutorialActive) {
+        clearActiveMatch();
+        const firstHuman = res.state.players.find((p) => p.seatType === 'human') ?? res.state.players[0]!;
+        const winners = res.state.winnerIds ?? [];
+        const outcome = res.state.isDraw
+          ? 'drawn'
+          : winners.includes(firstHuman.id)
+            ? 'won'
+            : 'lost';
+        this.stats = recordMatchResult(res.state.mode, outcome, firstHuman.sigilli);
+        if (res.state.mode === 'solitaire' && outcome === 'won') {
+          unlockNextSolitaireReward();
+        }
       }
     } else {
       this.persistMatch();
+    }
+
+    // In tutorial, after placing the 2nd card (Coppia), auto-pass Schieramento for both to jump straight into Betting
+    if (
+      this.tutorialActive &&
+      res.state.phase === 'schieramento' &&
+      (res.state.lanes[0]?.slotsByPlayer[0]?.length ?? 0) >= 2 &&
+      !this.tutorialPassedSchieramento
+    ) {
+      this.tutorialPassedSchieramento = true;
+      let tutState = res.state;
+      for (let guard = 0; guard < 4 && tutState.phase === 'schieramento'; guard++) {
+        const nextRes = stepGame(tutState, {
+          type: 'PASS_SCHIERAMENTO',
+          playerId: tutState.activePlayerId,
+        });
+        if (nextRes.error !== undefined) break;
+        tutState = nextRes.state;
+      }
+      this.gameState = tutState;
+      this.resetSelections();
+      soundSynth.playCombo(1);
+      this.render();
+      return;
     }
 
     if (action.type === 'DEPLOY_CARD') {
@@ -421,7 +486,7 @@ export class MeridianaApp {
         const cardHouse = cardEl?.dataset.house as Card['house'] | undefined;
         playDeploySlam(this.fxOverlay, laneEl, cardEl, cardHouse ?? null);
       }
-      if (res.state.ora > prevTurn && res.state.phase !== 'game_over') {
+      if (prevPhase !== 'schieramento' && res.state.phase === 'schieramento') {
         playPhaseBanner(this.fxOverlay, `Turno ${res.state.ora}/${res.state.totalOre}`);
       }
       if (res.state.phase === 'game_over') {
@@ -552,23 +617,21 @@ export class MeridianaApp {
   }
 
   private computeGuideMessage(view: PublicGameView): string {
-    if (this.isRevealing) return 'Tocca la plancia per velocizzare';
+    if (this.isRevealing) return 'Tocca per velocizzare';
     if (view.activePlayerId !== view.viewerId) {
       const name = view.players.find((p) => p.id === view.activePlayerId)?.name ?? 'IA';
       return `Attendi ${name}…`;
     }
-    if (this.dualUseMode) return 'Tocca carte da scartare (+1 Vex ciascuna)';
+    if (this.dualUseMode) return 'Tocca carte (+1 Vex)';
     if (this.scambioMode) {
-      return this.scambioOwn === null
-        ? 'Tocca una tua carta scoperta in fascia'
-        : 'Ora tocca la carta avversaria da scambiare';
+      return this.scambioOwn === null ? 'Tocca una tua carta' : 'Tocca carta avversaria';
     }
-    if (this.lanternaMode) return 'Tocca una carta coperta avversaria';
+    if (this.lanternaMode) return 'Tocca carta coperta';
     if (this.selectedCardId !== null) return 'Trascina o tocca una fascia';
-    if (view.phase === 'schieramento') return 'Scegli una carta dalla mano o Passa';
-    if (view.phase === 'draft') return 'Scegli una carta dal mercato';
-    if (view.phase === 'mercato_nero') return 'Acquista una carta speciale o Salta';
-    if (view.phase === 'scommesse') return 'Apri una puntata o rispondi';
+    if (view.phase === 'schieramento') return 'Scegli una carta';
+    if (view.phase === 'draft') return 'Scegli dal mercato';
+    if (view.phase === 'mercato_nero') return 'Mercato nero o Salta';
+    if (view.phase === 'scommesse') return 'Apri o rispondi';
     return 'Pronto al turno successivo';
   }
 
@@ -874,9 +937,7 @@ export class MeridianaApp {
           }
         },
         onOpenNewGame: () => this.openOverlay('new_game'),
-        onOpenTutorial: () => {
-          this.openOverlay('guide');
-        },
+        onOpenTutorial: () => this.startPlayableTutorial(),
         onOpenSettings: () => this.openOverlay('settings'),
       });
       this.root.append(home);
@@ -1056,6 +1117,24 @@ export class MeridianaApp {
       } else {
         const phaseSheet = this.renderPhaseSheet(gs, viewerId);
         if (phaseSheet !== null) this.root.append(phaseSheet);
+      }
+
+      if (this.tutorialActive) {
+        const tStep = resolveTutorialStep(
+          gs,
+          this.selectedCardId,
+          this.isRevealing,
+          this.tutorialPassedSchieramento,
+        );
+        this.root.append(
+          renderSpotlightOverlay(tStep, () => {
+            if (tStep.id === 'done') {
+              this.exitTutorial();
+            } else {
+              this.exitTutorial();
+            }
+          }),
+        );
       }
     }
 
